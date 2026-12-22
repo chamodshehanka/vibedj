@@ -1,0 +1,108 @@
+package server
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/chamodshehanka/vibedj/internal/config"
+	"github.com/chamodshehanka/vibedj/internal/library"
+)
+
+func setup(t *testing.T) (*Server, string) {
+	music, cache := t.TempDir(), t.TempDir()
+	os.MkdirAll(filepath.Join(music, "House"), 0o755)
+	os.WriteFile(filepath.Join(music, "House", "DJ One - Night Run.mp3"), []byte("ID3fake-audio-bytes"), 0o644)
+	os.WriteFile(filepath.Join(music, ".hidden.mp3"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(music, "notes.txt"), []byte("x"), 0o644)
+	lib := library.New(music, cache)
+	lib.Scan()
+	lib.WaitForTags()
+	c := config.Defaults()
+	c.OllamaURL = "http://127.0.0.1:1"
+	return New(c, lib), library.ID("House/DJ One - Night Run.mp3")
+}
+
+func do(s *Server, method, path, host, body string, hdr bool) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	r.Host = host
+	if hdr {
+		r.Header.Set("x-vibedj", "1")
+	}
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	return w
+}
+
+func TestSafety(t *testing.T) {
+	s, _ := setup(t)
+	if w := do(s, "GET", "/api/info", "evil.example:4242", "", false); w.Code != 403 {
+		t.Fatal("bad host allowed", w.Code)
+	}
+	if w := do(s, "POST", "/api/meta", "localhost:4242", "{}", false); w.Code != 403 {
+		t.Fatal("missing header allowed", w.Code)
+	}
+	if w := do(s, "GET", "/../../etc/passwd", "localhost:4242", "", false); w.Code == 200 {
+		t.Fatal("traversal")
+	}
+	if w := do(s, "GET", "/", "127.0.0.1:4242", "", false); w.Code != 200 || !strings.Contains(w.Body.String(), "<html") {
+		t.Fatal("index", w.Code)
+	}
+}
+
+func TestSongsAndAnalysis(t *testing.T) {
+	s, id := setup(t)
+	w := do(s, "GET", "/api/songs", "localhost:4242", "", false)
+	if !strings.Contains(w.Body.String(), `"artist":"DJ One"`) || strings.Contains(w.Body.String(), "hidden") {
+		t.Fatal(w.Body.String())
+	}
+	w = do(s, "GET", "/api/song/"+id, "localhost:4242", "", false)
+	if w.Code != 200 || w.Header().Get("content-type") != "audio/mpeg" {
+		t.Fatal("song", w.Code)
+	}
+	r := httptest.NewRequest("GET", "/api/song/"+id, nil)
+	r.Host = "localhost:4242"
+	r.Header.Set("range", "bytes=0-2")
+	rw := httptest.NewRecorder()
+	s.ServeHTTP(rw, r)
+	if rw.Code != 206 || rw.Body.String() != "ID3" {
+		t.Fatal("range", rw.Code, rw.Body.String())
+	}
+	if w := do(s, "GET", "/api/analysis/"+id, "localhost:4242", "", false); w.Code != 404 {
+		t.Fatal("should be empty")
+	}
+	w = do(s, "POST", "/api/analysis/"+id, "localhost:4242", `{"bpm":124,"first":0.2,"sure":true,"drops":[64],"map":"AAAA"}`, true)
+	if !strings.Contains(w.Body.String(), "true") {
+		t.Fatal(w.Body.String())
+	}
+	do(s, "POST", "/api/meta", "localhost:4242", `{"id":"`+id+`","bpm":125.5}`, true)
+	w = do(s, "GET", "/api/analysis/"+id, "localhost:4242", "", false)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"bpm":125.5`) {
+		t.Fatal("corrected bpm should win", w.Body.String())
+	}
+	// Changing the file drops the saved analysis.
+	path, _, _ := s.Lib.File(id)
+	os.WriteFile(path, []byte("ID3different-and-longer"), 0o644)
+	s.Lib.Scan()
+	if w := do(s, "GET", "/api/analysis/"+id, "localhost:4242", "", false); w.Code != 404 {
+		t.Fatal("stale analysis served")
+	}
+}
+
+func TestCommandNeedsScreen(t *testing.T) {
+	s, _ := setup(t)
+	w := do(s, "POST", "/api/command", "localhost:4242", `{"t":"go"}`, true)
+	if w.Code != 409 {
+		t.Fatal(w.Code)
+	}
+	if w := do(s, "POST", "/api/command", "localhost:4242", `{"t":"load","id":"nope","deck":"a"}`, true); w.Code != 404 {
+		t.Fatal(w.Code)
+	}
+	if w := do(s, "POST", "/api/plan", "localhost:4242", `{"request":"x"}`, true); w.Code != 503 && w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+}
+var _ = http.MethodGet

@@ -1,0 +1,323 @@
+// Package server serves the console on localhost, streams songs from the music folder, and relays commands from AI agents.
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/chamodshehanka/vibedj/internal/ai"
+	"github.com/chamodshehanka/vibedj/internal/config"
+	"github.com/chamodshehanka/vibedj/internal/library"
+	"github.com/chamodshehanka/vibedj/web"
+)
+
+var localHost = regexp.MustCompile(`^(localhost|127\.0\.0\.1|\[::1\]):\d+$`)
+
+type Server struct {
+	Cfg config.Config
+	Lib *library.Library
+
+	mu      sync.Mutex
+	screens map[chan []byte]bool
+	waiting map[int64]chan ack
+	seq     int64
+	state   json.RawMessage
+	stateAt time.Time
+}
+
+type ack struct {
+	OK  bool   `json:"ok"`
+	Msg string `json:"msg"`
+}
+
+func New(cfg config.Config, lib *library.Library) *Server {
+	return &Server{Cfg: cfg, Lib: lib, screens: map[chan []byte]bool{}, waiting: map[int64]chan ack{}}
+}
+
+// Start listens on 127.0.0.1 only.
+func (s *Server) Start() (*http.Server, error) {
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", s.Cfg.Port))
+	if err != nil {
+		return nil, err
+	}
+	hs := &http.Server{Handler: s, ReadHeaderTimeout: 10 * time.Second}
+	go func() { _ = hs.Serve(ln) }()
+	return hs, nil
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("content-type", "application/json")
+	w.Header().Set("cache-control", "no-store")
+	w.Header().Set("x-content-type-options", "nosniff")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func fail(w http.ResponseWriter, code int, msg string) { writeJSON(w, code, map[string]string{"error": msg}) }
+
+func readBody(r *http.Request, limit int64, v any) error {
+	b, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
+	if err != nil {
+		return err
+	}
+	if int64(len(b)) > limit {
+		return errors.New("too large")
+	}
+	if len(b) == 0 {
+		b = []byte("{}")
+	}
+	return json.Unmarshal(b, v)
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Only this computer may talk to the console, and only through its own address (blocks DNS rebinding).
+	if !localHost.MatchString(strings.ToLower(r.Host)) {
+		fail(w, 403, "Open VibeDJ at http://localhost")
+		return
+	}
+	// Anything that changes state needs a custom header, which other websites cannot send here.
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get("x-vibedj") != "1" {
+		fail(w, 403, "Missing header")
+		return
+	}
+	p := r.URL.Path
+	switch {
+	case p == "/api/info":
+		writeJSON(w, 200, map[string]any{"music": s.Lib.Root, "songs": s.Lib.Count(), "ai": ai.Available(s.Cfg)})
+	case p == "/api/songs":
+		if r.URL.Query().Get("refresh") != "" {
+			s.Lib.Scan()
+		}
+		writeJSON(w, 200, s.Lib.List())
+	case strings.HasPrefix(p, "/api/song/"):
+		path, ct, ok := s.Lib.File(strings.TrimPrefix(p, "/api/song/"))
+		if !ok {
+			fail(w, 404, "No such song")
+			return
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			fail(w, 404, "Could not open the song")
+			return
+		}
+		defer f.Close()
+		st, _ := f.Stat()
+		w.Header().Set("content-type", ct)
+		w.Header().Set("cache-control", "no-store")
+		http.ServeContent(w, r, "", st.ModTime(), f) // Handles range requests too.
+	case strings.HasPrefix(p, "/api/analysis/"):
+		id := strings.TrimPrefix(p, "/api/analysis/")
+		if r.Method == http.MethodPost {
+			var a library.Analysis
+			if err := readBody(r, 4<<20, &a); err != nil {
+				fail(w, 400, "Bad analysis")
+				return
+			}
+			writeJSON(w, 200, map[string]bool{"ok": s.Lib.SaveAnalysis(id, a)})
+			return
+		}
+		if a, ok := s.Lib.LoadAnalysis(id); ok {
+			writeJSON(w, 200, a)
+		} else {
+			fail(w, 404, "Not analysed yet")
+		}
+	case p == "/api/meta" && r.Method == http.MethodPost:
+		var b struct {
+			ID       string  `json:"id"`
+			BPM      float64 `json:"bpm"`
+			Duration float64 `json:"duration"`
+		}
+		if err := readBody(r, 64<<10, &b); err != nil {
+			fail(w, 400, "Bad JSON")
+			return
+		}
+		writeJSON(w, 200, map[string]bool{"ok": s.Lib.Remember(b.ID, b.BPM, b.Duration)})
+	case p == "/api/plan" && r.Method == http.MethodPost:
+		var b ai.Request
+		if err := readBody(r, 256<<10, &b); err != nil {
+			fail(w, 400, "Bad JSON")
+			return
+		}
+		res, err := ai.Plan(r.Context(), s.Cfg, b)
+		if err != nil {
+			var e *ai.Error
+			if errors.As(err, &e) {
+				code := e.Status
+				if code < 400 || code > 599 {
+					code = 502
+				}
+				fail(w, code, e.Msg)
+			} else {
+				fail(w, 500, err.Error())
+			}
+			log.Printf("AI: %v", err)
+			return
+		}
+		writeJSON(w, 200, res)
+	case p == "/api/events":
+		s.events(w, r)
+	case p == "/api/state":
+		if r.Method == http.MethodPost {
+			var raw json.RawMessage
+			if err := readBody(r, 256<<10, &raw); err != nil {
+				fail(w, 400, "Bad JSON")
+				return
+			}
+			s.mu.Lock()
+			s.state, s.stateAt = raw, time.Now()
+			s.mu.Unlock()
+			writeJSON(w, 200, map[string]bool{"ok": true})
+			return
+		}
+		s.mu.Lock()
+		out := map[string]any{"open": len(s.screens) > 0, "state": s.state, "ageSeconds": nil}
+		if s.state != nil {
+			out["ageSeconds"] = int(time.Since(s.stateAt).Seconds())
+		}
+		s.mu.Unlock()
+		writeJSON(w, 200, out)
+	case p == "/api/ack" && r.Method == http.MethodPost:
+		var b struct {
+			CID int64  `json:"cid"`
+			OK  bool   `json:"ok"`
+			Msg string `json:"msg"`
+		}
+		if err := readBody(r, 16<<10, &b); err == nil {
+			s.mu.Lock()
+			if c, ok := s.waiting[b.CID]; ok {
+				delete(s.waiting, b.CID)
+				if len(b.Msg) > 300 {
+					b.Msg = b.Msg[:300]
+				}
+				c <- ack{b.OK, b.Msg}
+			}
+			s.mu.Unlock()
+		}
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	case p == "/api/command" && r.Method == http.MethodPost:
+		s.command(w, r)
+	case strings.HasPrefix(p, "/api/"):
+		fail(w, 404, "Not found")
+	default:
+		s.static(w, r)
+	}
+}
+
+func (s *Server) static(w http.ResponseWriter, r *http.Request) {
+	dist, _ := fs.Sub(web.Dist, "dist")
+	name := strings.TrimPrefix(r.URL.Path, "/")
+	if name == "" {
+		name = "index.html"
+	}
+	if _, err := fs.Stat(dist, name); err != nil {
+		http.Error(w, "Not found", 404)
+		return
+	}
+	w.Header().Set("x-content-type-options", "nosniff")
+	http.ServeFileFS(w, r, dist, name)
+}
+
+// events keeps a stream open to each console tab, for commands from agents.
+func (s *Server) events(w http.ResponseWriter, r *http.Request) {
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		fail(w, 500, "Streaming not supported")
+		return
+	}
+	w.Header().Set("content-type", "text/event-stream")
+	w.Header().Set("cache-control", "no-store")
+	ch := make(chan []byte, 16)
+	s.mu.Lock()
+	s.screens[ch] = true
+	s.mu.Unlock()
+	defer func() { s.mu.Lock(); delete(s.screens, ch); s.mu.Unlock() }()
+	_, _ = io.WriteString(w, ": hi\n\n")
+	fl.Flush()
+	ping := time.NewTicker(20 * time.Second)
+	defer ping.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ping.C:
+			_, _ = io.WriteString(w, ": ping\n\n")
+		case m := <-ch:
+			_, _ = fmt.Fprintf(w, "data: %s\n\n", m)
+		}
+		fl.Flush()
+	}
+}
+
+// command sends one agent command to the open console and waits for it to say whether it worked.
+func (s *Server) command(w http.ResponseWriter, r *http.Request) {
+	var b map[string]any
+	if err := readBody(r, 256<<10, &b); err != nil {
+		fail(w, 400, "Bad JSON")
+		return
+	}
+	if b["t"] == "load" {
+		id, _ := b["id"].(string)
+		if _, ok := s.Lib.Get(id); !ok {
+			fail(w, 404, "No song with that id. Use list_songs first.")
+			return
+		}
+	}
+	s.mu.Lock()
+	if len(s.screens) == 0 {
+		s.mu.Unlock()
+		fail(w, 409, fmt.Sprintf("The VibeDJ console is not open. Open http://localhost:%d in a browser first.", s.Cfg.Port))
+		return
+	}
+	s.seq++
+	cid := s.seq
+	b["cid"] = cid
+	reply := make(chan ack, 1)
+	s.waiting[cid] = reply
+	msg, _ := json.Marshal(b)
+	for ch := range s.screens {
+		select {
+		case ch <- msg:
+		default: // A tab that has stopped reading misses the command.
+		}
+	}
+	s.mu.Unlock()
+	select {
+	case a := <-reply:
+		if a.OK {
+			writeJSON(w, 200, a)
+		} else {
+			fail(w, 409, a.Msg)
+		}
+	case <-time.After(4 * time.Second):
+		s.mu.Lock()
+		delete(s.waiting, cid)
+		s.mu.Unlock()
+		writeJSON(w, 200, ack{true, "Sent."})
+	case <-r.Context().Done():
+	}
+}
+
+// Running reports whether a VibeDJ console already answers on this port.
+func Running(port int) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("http://localhost:%d/api/info", port), nil)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return false
+	}
+	res.Body.Close()
+	return res.StatusCode == 200
+}

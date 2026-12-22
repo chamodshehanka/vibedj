@@ -1,0 +1,12 @@
+{
+  "name": "vibedj-console",
+  "private": true,
+  "description": "Builds the browser console that the Go binary embeds. Only needed when you change the console.",
+  "type": "module",
+  "scripts": { "build": "node build.mjs" },
+  "devDependencies": {
+    "@fontsource/saira-semi-condensed": "5.3.1",
+    "esbuild": "0.28.2",
+    "three": "0.187.0"
+  }
+}
