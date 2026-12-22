@@ -145,6 +145,6 @@ make test
 make release    # binaries for macOS, Linux and Windows in dist/
 ```
 
-The console (client/) is JavaScript, bundled with esbuild and embedded in the Go binary. The MCP server is a small JSON-RPC layer written directly on the standard library, because the official Go MCP SDK needs Go 1.25.
+The console (`client/src`) is TypeScript in strict mode, type-checked with `tsc` and bundled with esbuild, then embedded in the Go binary. Run `cd client && npm run typecheck` after changing it. The MCP server is a small JSON-RPC layer written directly on the standard library, because the official Go MCP SDK needs Go 1.25.
 
 If `go mod download` complains about checksums, run `rm go.sum && go mod tidy`.
