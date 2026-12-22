@@ -5,9 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VibeDJ: a 3D DJ console you can prompt</title>
 <meta name="description" content="A 3D DJ console for your own music folder. Mix with the keyboard, or type a vibe and let Claude, Gemini, OpenAI or Ollama plan the move on the beat. Also an MCP server for AI agents.">
-<meta property="og:title" content="VibeDJ">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon.ico" sizes="48x48">
+<link rel="apple-touch-icon" href="brand/apple-touch-icon.png">
+<meta name="theme-color" content="#0b0b0d">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://chamodshehanka.github.io/vibedj/">
+<meta property="og:title" content="VibeDJ: a DJ console you can prompt">
 <meta property="og:description" content="A 3D DJ console you can prompt. Your songs, your keyboard, any AI.">
-<meta property="og:image" content="console.jpg">
+<meta property="og:image" content="https://chamodshehanka.github.io/vibedj/brand/social.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="app/fonts.css">
 <style>
   :root { --bg: #0b0b0d; --panel: #141418; --line: #26262d; --text: #ececf1; --dim: #9a9aa6; --a: #e8731a; --b: #3c7bf0; }
@@ -16,8 +25,8 @@
   a { color: inherit; }
   .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
   header { display: flex; align-items: center; justify-content: space-between; padding: 20px 0; }
-  .logo { font-weight: 700; font-size: 22px; letter-spacing: .02em; text-decoration: none; }
-  .logo span { color: var(--a); } .logo b { color: var(--b); font-weight: 700; }
+  .logo { font-weight: 700; font-size: 22px; letter-spacing: .02em; text-decoration: none; display: inline-flex; align-items: center; gap: 10px; }
+  .logo span span { color: var(--a); } .logo b { color: var(--b); font-weight: 700; }
   nav a { color: var(--dim); text-decoration: none; margin-left: 22px; } nav a:hover { color: var(--text); }
   .hero { padding: 48px 0 28px; text-align: center; }
   h1 { font-size: clamp(36px, 6vw, 62px); line-height: 1.05; margin: 0 0 16px; font-weight: 700; }
@@ -52,7 +61,7 @@
 <body>
 <div class="wrap">
   <header>
-    <a class="logo" href="./"><span>Vibe</span><b>DJ</b></a>
+    <a class="logo" href="./"><img src="favicon.svg" alt="" width="34" height="34"><span><span>Vibe</span><b>DJ</b></span></a>
     <nav><a href="#features">Features</a><a href="#install">Install</a><a href="#mcp">MCP</a><a class="gh" href="https://github.com/chamodshehanka/vibedj">GitHub</a></nav>
   </header>
 

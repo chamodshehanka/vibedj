@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1280" height="640" viewBox="0 0 1280 640">
+  <defs>
+    <radialGradient id="ga" cx="0.18" cy="0.5" r="0.55"><stop offset="0" stop-color="#ff8a2a" stop-opacity=".22"/><stop offset="1" stop-color="#ff8a2a" stop-opacity="0"/></radialGradient>
+    <radialGradient id="gb" cx="0.95" cy="0.4" r="0.6"><stop offset="0" stop-color="#4b8bff" stop-opacity=".2"/><stop offset="1" stop-color="#4b8bff" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="1280" height="640" fill="#0b0b0d"/>
+  <rect width="1280" height="640" fill="url(#ga)"/>
+  <rect width="1280" height="640" fill="url(#gb)"/>
+  <image x="110" y="170" width="300" height="300" xlink:href="logo.svg"/>
+  <text x="470" y="330" font-family="Saira SemiCondensed SemiCond" font-weight="700" font-size="150" fill="#ff8a2a">Vibe<tspan fill="#4b8bff">DJ</tspan></text>
+  <text x="476" y="398" font-family="Saira SemiCondensed Medium" font-size="44" fill="#ececf1">A 3D DJ console you can prompt</text>
+  <text x="476" y="452" font-family="Saira SemiCondensed Medium" font-size="30" fill="#9a9aa6">Your music. Claude, Gemini, OpenAI or Ollama. MCP for agents.</text>
+</svg>

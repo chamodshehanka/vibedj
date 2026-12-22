@@ -1,4 +1,23 @@
-# VibeDJ
+<p align="center"><img src="site/brand/logo.svg" width="120" alt="VibeDJ logo"></p>
+
+<h1 align="center">VibeDJ</h1>
+
+<p align="center"><b>A 3D DJ console you can prompt.</b> Your music folder, your keyboard, any AI.</p>
+
+<p align="center">
+  <a href="https://chamodshehanka.github.io/vibedj/">Website</a> ·
+  <a href="https://chamodshehanka.github.io/vibedj/app/">Try it in your browser</a> ·
+  <a href="https://github.com/chamodshehanka/vibedj/releases">Download</a> ·
+  <a href="#let-an-agent-dj-mcp">MCP setup</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/chamodshehanka/vibedj/actions/workflows/ci.yml"><img src="https://github.com/chamodshehanka/vibedj/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://goreportcard.com/report/github.com/chamodshehanka/vibedj"><img src="https://goreportcard.com/badge/github.com/chamodshehanka/vibedj" alt="Go Report Card"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+</p>
+
+<p align="center"><img src="site/console.jpg" width="860" alt="The VibeDJ console with two decks, a mixer and a prompt box"></p>
 
 A 3D DJ console that runs in your browser and plays songs from your own music folder. Mix with the mouse or with the keyboard, holding as many keys as you like at once. Type a vibe ("slow sunset blend into B", "drop on my go") and an AI plans the move, then the console plays it in time with the beat.
 
@@ -30,6 +49,8 @@ vibedj
 ```
 
 Press **Library** (or `\`) to search your songs and load them onto deck A or B. It reads MP3, M4A, AAC, WAV, FLAC, OGG, Opus and AIFF, in subfolders too. The first load of a song finds its beat, drops and waveform in the background while you keep mixing; VibeDJ saves that, so the next load of the same song skips it. Files from Apple Music, Spotify or YouTube won't play: they are locked.
+
+> **Use your own music.** VibeDJ plays files you already have. It doesn't download, rip or remove protection from any streaming service.
 
 ## Keys
 
