@@ -21,7 +21,7 @@ export default function Home() {
       <nav><a href="#features">Features</a><a href="#install">Install</a><a href="#mcp">MCP</a><a className="gh" href="https://github.com/chamodshehanka/vibedj">GitHub</a></nav>
       </header>
       <div className="hero">
-      <a className="pill" href="#new"><b>{`v${version}`}</b> is out: stage screen, crowd voting and DevFest themes</a>
+      <a className="pill" href="#new"><b>{`v${version}`}</b> is out: run your set from the terminal</a>
       <h1>A DJ console you can <em>prompt</em></h1>
       <p className="lead">Two decks, a mixer and your own music folder, in 3D in your browser. Mix with the keyboard, or type "slow sunset blend into B" and an AI plans the move and plays it on the beat.</p>
       <div className="cta">
@@ -45,14 +45,15 @@ export default function Home() {
       </div>
       </section>
       <section id="new">
-      <h2>{`New in v${version}: built for the big screen`}</h2>
+      <h2>{`New in v${version}: a live terminal screen`}</h2>
       <div className="new">
+      <figure><img src={asset("terminal.png")} width={993} height={648} loading="lazy" alt="The terminal screen: deck A playing with its tempo and beats left, deck B paused, the crossfader, a crowd vote with live bars, and the keys along the bottom" />
+      <figcaption><b>Terminal screen.</b> See both decks, search and load songs, type a vibe, open a crowd vote and show its QR code, without leaving the terminal. Built with <a href="https://charm.land">Charm</a>.</figcaption></figure>
       <figure><img src={asset("visuals.jpg")} width={1280} height={720} loading="lazy" alt="Four stage visuals: laser beams, a neon tunnel, a glowing crystal in a cloud of particles, and a city of coloured blocks" />
       <figcaption><b>Stage visuals.</b> Press Stage screen in the console, drag the window to the projector and press F. Lasers, a tunnel, a crystal and a city move on the beat, build up before a drop and burst on it, with no AI tokens. Keys 1 to 4 pick one.</figcaption></figure>
-      <figure><img src={asset("crowd.jpg")} width={1640} height={720} loading="lazy" alt="A crowd vote on the stage screen with a QR code and live bars, next to the vote page on a phone" />
-      <figcaption><b>Crowd voting.</b> Start with <code>vibedj --crowd</code> and press Crowd vote. Phones vote and react over your Wi-Fi, or over the internet through your own Cloud Run service. They can't touch your decks.</figcaption></figure>
+      
       </div>
-      <p className="note">Also new: themes can fly their own shapes past on the beat, and show their logo large before the music starts. Updating? Quit the running VibeDJ first, then run <code>vibedj update</code>. See the <a href="https://github.com/chamodshehanka/vibedj/blob/main/CHANGELOG.md">changelog</a>.</p>
+      <p className="note">Also new: <code>vibedj setup</code> chooses your music, AI and theme step by step, and VibeDJ now tells you when another version is still running. Updating from 0.4 or older? Quit the running VibeDJ first, then run <code>vibedj update</code>. See the <a href="https://github.com/chamodshehanka/vibedj/blob/main/CHANGELOG.md">changelog</a>.</p>
       </section>
       <section id="install">
       <h2>Install</h2>

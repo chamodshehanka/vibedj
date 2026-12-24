@@ -2,7 +2,7 @@
 
 VibeDJ uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. Before 1.0, a MINOR release can change settings or behaviour; PATCH releases only fix things.
 
-## Unreleased
+## 0.5.0 (2026-12-25)
 
 - A live terminal screen built with [Charm](https://charm.land): both decks, song search, prompts, crowd votes, a QR code for phones and a theme picker. Use `--plain` for simple text.
 - `vibedj setup` chooses your music, AI and theme step by step, and starts by itself when the music folder is missing. `vibedj generate` on its own asks what to make and says what it costs first.
