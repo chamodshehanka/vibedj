@@ -1,11 +1,29 @@
+# Releases, three ways:
+#   1. Change VERSION (and add a CHANGELOG.md entry), push to main: tags v<VERSION> and publishes it.
+#   2. Actions > Release > Run workflow, pick patch, minor or major: bumps VERSION, commits it, then releases.
+#   3. Push a v* tag yourself.
+# Builds macOS, Linux and Windows binaries with GoReleaser. The release notes are that version's CHANGELOG.md section.
 name: Release
 
 on:
   push:
+    branches: [main]
+    paths: [VERSION]
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Which part of the version to raise
+        type: choice
+        options: [patch, minor, major]
+        default: patch
 
 permissions:
   contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -14,15 +32,89 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+
+      - name: Work out the version
+        id: v
+        shell: bash
+        run: |
+          set -euo pipefail
+          semver='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="${GITHUB_REF#refs/tags/v}"
+          elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            current="$(tr -d '[:space:]' < VERSION)"
+            [[ "$current" =~ $semver ]] || { echo "::error::VERSION ($current) is not semver"; exit 1; }
+            IFS=. read -r major minor patch <<< "${current%%-*}"
+            case "${{ inputs.bump }}" in
+              major) version="$((major + 1)).0.0" ;;
+              minor) version="$major.$((minor + 1)).0" ;;
+              *)     version="$major.$minor.$((patch + 1))" ;;
+            esac
+          else
+            version="$(tr -d '[:space:]' < VERSION)"
+          fi
+          [[ "$version" =~ $semver ]] || { echo "::error::'$version' is not a semantic version like 1.2.3"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null && [[ "$GITHUB_REF" != refs/tags/* ]]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::v$version is already released. Raise VERSION to release again."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Commit the new VERSION
+        if: github.event_name == 'workflow_dispatch' && steps.v.outputs.exists == 'false'
+        run: |
+          echo "${{ steps.v.outputs.version }}" > VERSION
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Release v${{ steps.v.outputs.version }}"
+          git push origin HEAD:main
+
+      - name: Tag the release
+        if: steps.v.outputs.exists == 'false' && !startsWith(github.ref, 'refs/tags/')
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "v${{ steps.v.outputs.version }}" -m "VibeDJ ${{ steps.v.outputs.version }}"
+          git push origin "v${{ steps.v.outputs.version }}"
+
+      - name: Release notes from CHANGELOG.md
+        if: steps.v.outputs.exists == 'false'
+        shell: bash
+        run: |
+          v="${{ steps.v.outputs.version }}"
+          awk -v v="$v" '
+            $0 ~ "^## " { if (on) exit; if (index($0, "## " v " ") == 1 || $0 == "## " v) { on = 1; next } }
+            on { print }
+          ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if [ ! -s "$RUNNER_TEMP/notes.md" ]; then
+            echo "::warning::CHANGELOG.md has no section for $v, so the notes list the commits instead."
+            git log --pretty='- %s' "$(git describe --tags --abbrev=0 "v$v^" 2>/dev/null || git rev-list --max-parents=0 HEAD)..v$v" > "$RUNNER_TEMP/notes.md" || true
+          fi
+          printf '\n---\nUpdate an existing install with `vibedj update`, or `go install github.com/chamodshehanka/vibedj/cmd/vibedj@v%s`.\n' "$v" >> "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
       - uses: actions/setup-go@v6
+        if: steps.v.outputs.exists == 'false'
         with:
           go-version-file: go.mod
+
       - uses: actions/setup-node@v5
+        if: steps.v.outputs.exists == 'false'
         with:
           node-version: 22
+
+      - name: Test before releasing
+        if: steps.v.outputs.exists == 'false'
+        run: |
+          go vet ./...
+          go test ./...
+
       - uses: goreleaser/goreleaser-action@v6
+        if: steps.v.outputs.exists == 'false'
         with:
           version: "~> v2"
-          args: release --clean
+          args: release --clean --release-notes ${{ runner.temp }}/notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

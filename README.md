@@ -197,7 +197,15 @@ vibedj update            # installs the latest release in place
 
 `vibedj update` uses `go install` if that is how you installed it, otherwise it downloads the release for your computer, checks it against the release's checksums, and swaps the binary. You can also update by hand with `go install github.com/chamodshehanka/vibedj/cmd/vibedj@latest`, or by downloading the new binary from the Releases page. Your settings, themes and saved song analysis stay where they are.
 
-To publish a release: add an entry to `CHANGELOG.md`, then `git tag v0.4.0 && git push origin v0.4.0`. GitHub Actions builds macOS, Linux and Windows binaries and publishes them.
+### Publishing a release
+
+The version lives in the `VERSION` file. The Release workflow publishes it in one of three ways:
+
+1. **Edit and push.** Change `VERSION` (say `0.3.0` to `0.3.1`), add a `## 0.3.1 (date)` section to `CHANGELOG.md`, and push to `main`. The workflow tags `v0.3.1`, runs the tests, builds macOS, Linux and Windows binaries, and publishes the release with that changelog section as its notes.
+2. **One click.** Actions, then Release, then **Run workflow**, and pick patch, minor or major. It raises `VERSION`, commits it, then releases.
+3. **Tag yourself.** `git tag v0.3.1 && git push origin v0.3.1` also works.
+
+Patch (`0.3.1`) is for fixes, minor (`0.4.0`) for new features, major (`1.0.0`) for changes that break settings or behaviour. Pushing a `VERSION` that is already released does nothing. CI checks that `VERSION` is a valid version and warns when `CHANGELOG.md` has no section for it.
 
 ## Development
 

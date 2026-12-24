@@ -1,4 +1,4 @@
-# Releases: push a tag like v0.3.0 and GitHub Actions builds and publishes everything.
+# Built by .github/workflows/release.yml when VERSION changes on main, or a v* tag is pushed.
 version: 2
 project_name: vibedj
 before:
@@ -25,10 +25,6 @@ archives:
     files: [README.md, LICENSE, CHANGELOG.md]
 checksum:
   name_template: checksums.txt
+# Release notes come from CHANGELOG.md (see .github/workflows/release.yml).
 changelog:
-  use: github
-  filters:
-    exclude: ["^docs:", "^test:"]
-release:
-  footer: |
-    Update an existing install with `vibedj update`, or `go install github.com/chamodshehanka/vibedj/cmd/vibedj@latest`.
+  disable: true

@@ -20,6 +20,11 @@ jobs:
         run: |
           cd client && npm ci && npx tsc -p . && node build.mjs && cd ..
           git diff --stat --exit-code web/ || (echo "Run 'make client' and commit web/dist" && exit 1)
+      - name: VERSION is a semantic version with a changelog entry
+        run: |
+          v="$(tr -d '[:space:]' < VERSION)"
+          echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || { echo "::error::VERSION ($v) is not semver"; exit 1; }
+          grep -q "^## $v" CHANGELOG.md || echo "::warning::CHANGELOG.md has no section for $v yet"
       - run: go vet ./...
       - run: go test ./...
       - run: go build ./cmd/vibedj

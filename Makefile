@@ -1,4 +1,4 @@
-VERSION ?= $(shell git describe --tags --abbrev=0 2>/dev/null | sed "s/^v//" || echo dev)
+VERSION ?= $(shell cat VERSION 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
 .PHONY: client build install test release clean
