@@ -47,12 +47,12 @@ export default function Home() {
       <section id="new">
       <h2>{`New in v${version}: built for the big screen`}</h2>
       <div className="new">
-      <figure><img src={asset("stage.jpg")} width={1280} height={720} loading="lazy" alt="The stage screen in the DevFest theme: the song that is playing, the tempo, beat bars in Google colours and the track's prompt words as tiles" />
-      <figcaption><b>Stage screen.</b> Press Stage screen in the console, drag the window to the projector and press F. It moves on the beat, shows <code>screen:</code> messages, a crowd camera (C) and a countdown, with no AI tokens.</figcaption></figure>
+      <figure><img src={asset("visuals.jpg")} width={1280} height={720} loading="lazy" alt="Four stage visuals: laser beams, a neon tunnel, a glowing crystal in a cloud of particles, and a city of coloured blocks" />
+      <figcaption><b>Stage visuals.</b> Press Stage screen in the console, drag the window to the projector and press F. Lasers, a tunnel, a crystal and a city move on the beat, build up before a drop and burst on it, with no AI tokens. Keys 1 to 4 pick one.</figcaption></figure>
       <figure><img src={asset("crowd.jpg")} width={1640} height={720} loading="lazy" alt="A crowd vote on the stage screen with a QR code and live bars, next to the vote page on a phone" />
-      <figcaption><b>Crowd voting.</b> Start with <code>vibedj --crowd</code> and press Crowd vote. Phones on the same Wi-Fi vote and react; they can't touch your decks.</figcaption></figure>
+      <figcaption><b>Crowd voting.</b> Start with <code>vibedj --crowd</code> and press Crowd vote. Phones vote and react over your Wi-Fi, or over the internet through your own Cloud Run service. They can't touch your decks.</figcaption></figure>
       </div>
-      <p className="note">Also new: DevFest dark and light themes and your own theme files (<code>vibedj themes</code>), AI tracks with <code>vibedj generate</code>, and <code>vibedj update</code>. See the <a href="https://github.com/chamodshehanka/vibedj/blob/main/CHANGELOG.md">changelog</a>.</p>
+      <p className="note">Also new: themes can fly their own shapes past on the beat, and show their logo large before the music starts. Updating? Quit the running VibeDJ first, then run <code>vibedj update</code>. See the <a href="https://github.com/chamodshehanka/vibedj/blob/main/CHANGELOG.md">changelog</a>.</p>
       </section>
       <section id="install">
       <h2>Install</h2>

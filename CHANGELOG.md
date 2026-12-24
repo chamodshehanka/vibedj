@@ -2,7 +2,7 @@
 
 VibeDJ uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. Before 1.0, a MINOR release can change settings or behaviour; PATCH releases only fix things.
 
-## Unreleased
+## 0.4.0 (2026-12-24)
 
 - Themes can list `symbols`: their own images fly past on the beat as a fifth stage visual. Turning visuals off moved from `5` to `6`.
 - The stage shows a theme's logo large before the music starts, always on a solid plate with clear space, and puts plates behind text over the visuals.
