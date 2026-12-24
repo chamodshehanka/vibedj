@@ -43,6 +43,16 @@ func TestThemes(t *testing.T) {
 	if w := do(s, "GET", "/api/theme/logo", "localhost:4242", "", false); w.Code != 200 || !strings.HasPrefix(w.Body.String(), "\x89PNG") {
 		t.Fatal("logo", w.Code)
 	}
+	os.WriteFile(filepath.Join(config.ThemesDir(), "sym.json"), []byte(`{"extends":"devfest","symbols":["logo.png","../config.json",5,"/etc/passwd"]}`), 0o644)
+	s.Cfg.Theme = "sym"
+	if w := do(s, "GET", "/theme.js", "localhost:4242", "", false); !strings.Contains(w.Body.String(), `"symbols":["/api/theme/symbol/0"]`) {
+		t.Fatal(w.Body.String())
+	}
+	for p, want := range map[string]int{"0": 200, "1": 404, "-1": 404, "x": 404} {
+		if w := do(s, "GET", "/api/theme/symbol/"+p, "localhost:4242", "", false); w.Code != want {
+			t.Fatal("symbol", p, w.Code)
+		}
+	}
 	// A theme whose logo points outside the themes folder gets no logo.
 	s.Cfg.Theme = "sneaky"
 	if w := do(s, "GET", "/api/theme/logo", "localhost:4242", "", false); w.Code != 404 {

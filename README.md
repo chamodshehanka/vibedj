@@ -142,7 +142,8 @@ Colours you can set: `bg`, `ink`, `dim`, `panel`, `room`, `deck` (`a` and `b`), 
 **Stage screen.** Press **Stage screen** in the console, drag the new window to the projector and press `F` for full screen. It shows the song that is playing, the tempo and beat, visuals on the beat in the theme colours, and the prompt words of AI tracks as tiles that light up bar by bar. It runs in the same browser as the console, with no network and no AI tokens.
 
 - **Visuals** in Three.js fill the screen behind the words: lasers, a neon tunnel, a crystal core and an equaliser city, in the theme colours. They follow the song's beat and bands, build up over the 16 beats before a detected drop, and burst on it. Auto changes scene every 16 bars and on each drop.
-- `1` to `4` pick a visual, `0` is auto, `5` turns them off and `D` fires the drop. From the console, type `visuals lasers` (or `tunnel`, `core`, `city`, `auto`, `off`).
+- `1` to `5` pick a visual, `0` is auto, `6` turns them off and `D` fires the drop. From the console, type `visuals lasers` (or `tunnel`, `core`, `city`, `symbols`, `auto`, `off`).
+- The fifth visual, `symbols`, flies your theme's own images past on the beat: list image files from the themes folder in the theme's `symbols`. VibeDJ ships none.
 - `[` and `]` shift the visuals 10 ms later or earlier, for a projector or speakers that lag. The setting is remembered.
 - The full-screen flash happens only on a drop, at most once every 4 seconds. It is off when the computer asks for reduced motion.
 - `C` turns a crowd camera on, in a frame of the theme colours. `H` hides the key hints.

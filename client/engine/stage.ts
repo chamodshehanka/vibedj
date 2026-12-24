@@ -89,14 +89,14 @@ async function toggleCam() {
 }
 
 /* ---------- keys ---------- */
-let hintText = 'F full screen    1 to 4 visuals    0 auto    D drop    [ ] sync    C crowd camera    H hide this', hintAt = performance.now(), hideHint = false;
+let hintText = 'F full screen    1 to 5 visuals    0 auto    6 off    D drop    [ ] sync    C crowd camera    H hide this', hintAt = performance.now(), hideHint = false;
 const hint = (t: string) => { hintText = t; hintAt = performance.now(); hideHint = false; };
 addEventListener('keydown', (e) => {
   if (e.code === 'KeyF') { if (document.fullscreenElement) void document.exitFullscreen(); else void document.documentElement.requestFullscreen().catch(() => {}); }
   if (e.code === 'KeyC') void toggleCam();
   if (e.code === 'KeyH') hideHint = !hideHint;
-  const n = /^Digit([0-5])$/.exec(e.code);
-  if (n && vis) { vis.choice = n[1] === '0' ? 'auto' : n[1] === '5' ? 'off' : VISUALS[+n[1] - 1]; hint('Visuals: ' + vis.choice); }
+  const n = /^Digit([0-6])$/.exec(e.code);
+  if (n && vis) { vis.choice = n[1] === '0' ? 'auto' : n[1] === '6' ? 'off' : VISUALS[+n[1] - 1]; hint('Visuals: ' + vis.choice); }
   if (e.code === 'KeyD' && vis) vis.drop();
   if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
     nudge = Math.max(-400, Math.min(400, nudge + (e.code === 'BracketRight' ? 10 : -10)));
@@ -178,7 +178,20 @@ function frame() {
 
   const m = Math.round(H * 0.05);
   // Top left: logo, or the event title as a wordmark.
-  if (logo) { const h = H * 0.08, w = logo.width / logo.height * h; g.drawImage(logo, m, m, w, h); }
+  // Text over the visuals gets a plate of the background colour, so it stays readable whatever flies behind it.
+  const say = (t: string, x: number, y: number, p = H * 0.012) => {
+    const b = g.measureText(t), f = g.fillStyle; g.fillStyle = alpha(T.bg, 0.86);
+    rr(x - b.actualBoundingBoxLeft - p, y - b.actualBoundingBoxAscent - p, b.actualBoundingBoxLeft + b.actualBoundingBoxRight + p * 2, b.actualBoundingBoxAscent + b.actualBoundingBoxDescent + p * 2, p); g.fill();
+    g.fillStyle = f; g.fillText(t, x, y);
+  };
+  const idle = !(k && k.on);
+  if (logo) {
+    // On a solid plate with clear space around it, never straight on moving visuals. Drawn as it is, in proportion.
+    const wide = logo.width / logo.height, center = idle && !cam && !showsPoll();
+    const h = center ? Math.min(H * 0.3, W * 0.62 / wide) : H * (wide > 1.6 ? 0.1 : 0.08), w = wide * h, pad = h * 0.28;
+    const x = center ? (W - w) / 2 : m * 0.6 + pad, y = center ? H * 0.36 - h / 2 : m * 0.6 + pad;
+    g.fillStyle = T.bg; rr(x - pad, y - pad, w + pad * 2, h + pad * 2, pad * 0.8); g.fill(); g.drawImage(logo, x, y, w, h);
+  }
   else { g.font = font(700, H * 0.045); g.textAlign = 'left'; g.textBaseline = 'top'; let x = m; (ev.title || 'VibeDJ').split('').forEach((c, i) => { g.fillStyle = ev.title ? P[i % P.length] : ink; g.fillText(c, x, m); x += g.measureText(c).width; }); }
   // Top right: tempo and the beat in the bar.
   g.textAlign = 'right'; g.textBaseline = 'top'; g.fillStyle = ink; g.font = font(700, H * 0.045);
@@ -191,14 +204,15 @@ function frame() {
   const midX = camOn ? W * 0.3 : cx, maxW = camOn ? W * 0.5 : W * 0.8;
   if (k && k.on && !big) {
     // Corner title, clear of the countdown and QR code on the right.
-    g.textAlign = 'left'; const y = H - m - H * 0.012; g.shadowColor = T.bg; g.shadowBlur = H * 0.02;
-    g.fillStyle = dim; g.font = font(600, H * 0.022); g.fillText('Now playing', m, y - H * 0.05); g.fillStyle = ink; fit(k.name, W * 0.42, H * 0.042); g.fillText(k.name, m, y); g.shadowBlur = 0; g.textAlign = 'center';
+    g.textAlign = 'left'; const y = H - m - H * 0.012;
+    g.fillStyle = dim; g.font = font(600, H * 0.022); say('Now playing', m, y - H * 0.05); g.fillStyle = ink; fit(k.name, W * 0.42, H * 0.042); say(k.name, m, y); g.textAlign = 'center';
   } else if (k && k.on) {
-    g.fillStyle = dim; g.font = font(600, H * 0.03); g.fillText('Now playing', midX, H * 0.36);
-    g.fillStyle = ink; fit(k.name, maxW, H * 0.085); g.fillText(k.name, midX, H * 0.46);
+    g.fillStyle = dim; g.font = font(600, H * 0.03); say('Now playing', midX, H * 0.36);
+    g.fillStyle = ink; fit(k.name, maxW, H * 0.085); say(k.name, midX, H * 0.46);
   } else {
-    g.fillStyle = ink; fit(ev.title || 'VibeDJ', maxW, H * 0.12); g.fillText(ev.title || 'VibeDJ', midX, H * 0.46);
-    if (ev.subtitle) { g.fillStyle = dim; fit(ev.subtitle, maxW, H * 0.035, 500); g.fillText(ev.subtitle, midX, H * 0.53); }
+    const drawn = logo && !cam && !showsPoll();
+    if (!drawn) { g.fillStyle = ink; fit(ev.title || 'VibeDJ', maxW, H * 0.12); g.fillText(ev.title || 'VibeDJ', midX, H * 0.46); }
+    if (ev.subtitle) { g.fillStyle = dim; fit(ev.subtitle, maxW, H * 0.038, 500); say(ev.subtitle, midX, drawn ? H * 0.655 : H * 0.53); }
   }
 
   // Beat bars in the theme colours.
@@ -219,7 +233,7 @@ function frame() {
     let x = midX - tw / 2; const y = big ? H * 0.8 : H * 0.82, act = ((bar % tiles.length) + tiles.length) % tiles.length;
     tiles.forEach((t, i) => {
       const w = ws[i] * scale, c = P[i % P.length], on = !!(k && k.on) && i === act;
-      rr(x, y, w, th, th / 2); if (on) { g.fillStyle = c; g.fill(); } g.lineWidth = 2; g.strokeStyle = on ? c : alpha(ink, 0.35); g.stroke();
+      rr(x, y, w, th, th / 2); g.fillStyle = on ? c : alpha(T.bg, 0.86); g.fill(); g.lineWidth = 2; g.strokeStyle = on ? c : alpha(ink, 0.35); g.stroke();
       g.fillStyle = on ? (light ? '#fff' : '#0b0b0d') : ink; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = font(600, H * 0.03 * scale); g.fillText(t, x + w / 2, y + th / 2 + 1);
       x += w + tg * scale;
     });
@@ -269,12 +283,12 @@ function frame() {
     // Between votes, a small QR so people can send reactions any time.
     const qs = H * 0.13, c = qr(url), qx = W - m - qs, qy = H - m - qs - (until !== null ? H * 0.08 : 0);
     g.fillStyle = '#fff'; rr(qx - 6, qy - 6, qs + 12, qs + 12, 10); g.fill(); g.imageSmoothingEnabled = false; g.drawImage(c, qx, qy, qs, qs); g.imageSmoothingEnabled = true;
-    g.textAlign = 'right'; g.textBaseline = 'bottom'; g.fillStyle = dim; g.font = font(600, H * 0.022); g.fillText('React from your phone', qx - H * 0.02, qy + qs);
+    g.textAlign = 'right'; g.textBaseline = 'bottom'; g.fillStyle = dim; g.font = font(600, H * 0.022); say('React from your phone', qx - H * 0.02, qy + qs);
   }
   // Winner banner for a few seconds after a vote closes.
   if (poll && !poll.running && poll.winner >= 0 && performance.now() - wonAt < 6000) {
     // Left of the poll panel, below the logo, so it never covers the tempo.
-    const t = 'The crowd picked: ' + poll.labels[poll.winner], c = P[poll.winner % P.length], bh = H * 0.12, by = H * 0.17, bx = m, bwd = W - m * 3 - W * 0.34;
+    const t = 'The crowd picked: ' + poll.labels[poll.winner], c = P[poll.winner % P.length], bh = H * 0.12, by = H * 0.215, bx = m, bwd = W - m * 3 - W * 0.34;
     g.fillStyle = c; rr(bx, by, bwd, bh, bh * 0.3); g.fill();
     g.fillStyle = light ? '#fff' : '#0b0b0d'; g.textAlign = 'center'; g.textBaseline = 'middle'; fit(t, bwd * 0.9, H * 0.06); g.fillText(t, bx + bwd / 2, by + bh / 2 + 2);
   }
@@ -290,7 +304,7 @@ function frame() {
   // The DJ's message, typed as "screen: ..." in the console.
   const shout = state && performance.now() - heard < 60000 ? state.shout : '';
   if (shout) {
-    const bh = H * 0.14, bx = W * 0.08, bwid = W * 0.84, byy = H * 0.12;
+    const bh = H * 0.14, bx = W * 0.08, bwid = W * 0.84, byy = H * 0.215;
     g.fillStyle = alpha(T.panel, 0.92); rr(bx, byy, bwid, bh, bh * 0.25); g.fill();
     g.lineWidth = 4; g.strokeStyle = col; g.stroke();
     g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle'; fit(shout, bwid * 0.92, H * 0.06); g.fillText(shout, W / 2, byy + bh / 2 + 2);
@@ -301,8 +315,8 @@ function frame() {
     const left = until - Date.now();
     if (left > 10000) {
       g.textAlign = 'right'; g.textBaseline = 'alphabetic'; g.fillStyle = dim; g.font = font(600, H * 0.03);
-      g.fillText((ev.countdown || 'Starting in') + '  ', W - m - g.measureText(clock(left)).width * 1.6, H - m);
-      g.fillStyle = ink; g.font = font(700, H * 0.05); g.fillText(clock(left), W - m, H - m);
+      say((ev.countdown || 'Starting in') + '  ', W - m - g.measureText(clock(left)).width * 1.6, H - m);
+      g.fillStyle = ink; g.font = font(700, H * 0.05); say(clock(left), W - m, H - m);
     } else if (left > 0) {
       g.fillStyle = alpha(T.bg, 0.86); g.fillRect(0, 0, W, H);
       const s = Math.ceil(left / 1000), u = (left % 1000) / 1000, c = P[s % P.length];

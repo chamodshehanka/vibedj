@@ -4,6 +4,8 @@ VibeDJ uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. Before
 
 ## Unreleased
 
+- Themes can list `symbols`: their own images fly past on the beat as a fifth stage visual. Turning visuals off moved from `5` to `6`.
+- The stage shows a theme's logo large before the music starts, always on a solid plate with clear space, and puts plates behind text over the visuals.
 - Stage visuals in Three.js: lasers, neon tunnel, crystal core and equaliser city, in time with the beat, with a build-up and burst on every detected drop.
 - Voting over the internet: a small service for Cloud Run (`cmd/vibedj-crowd`) and `vibedj --crowd-cloud`.
 - The console, stage, vote page and website are now a Next.js app, still embedded in the one binary. The console moved to `/app/` and the stage to `/stage/`; the old addresses redirect.

@@ -24,6 +24,8 @@ export interface Theme {
   event?: { title?: string; subtitle?: string; countdown?: string; until?: string; done?: string };
   /** A logo image URL, set for custom themes from their own file. */
   logo?: string;
+  /** Images the stage's "symbols" visual flies past, from the theme's folder. */
+  symbols?: string[];
 }
 
 const GOOGLE = { blue: '#4285F4', red: '#EA4335', yellow: '#FBBC04', green: '#34A853' };
@@ -83,6 +85,7 @@ export function resolve(choice: ThemeChoice | string | null | undefined): Theme 
       ...Object.fromEntries(Object.entries(ev).map(([k, v]) => [k, text(v, 120)]).filter(([, v]) => v)),
     },
     logo: typeof o.logo === 'string' && /^\/api\/theme\/logo(\?[\w=.-]*)?$/.test(o.logo) ? o.logo : undefined,
+    symbols: Array.isArray(o.symbols) ? o.symbols.filter((s) => typeof s === 'string' && /^\/api\/theme\/symbol\/\d{1,2}$/.test(s)) : undefined,
   };
 }
 

@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/chamodshehanka/vibedj/internal/config"
@@ -88,7 +89,43 @@ func Load(id string) Choice {
 	} else {
 		delete(m, "logo")
 	}
+	// Symbols are images the stage's "symbols" visual flies past. The browser only sees their numbers.
+	if names := symbolNames(m); len(names) > 0 {
+		urls := make([]string, len(names))
+		for i := range names {
+			urls[i] = "/api/theme/symbol/" + strconv.Itoa(i)
+		}
+		m["symbols"] = urls
+	} else {
+		delete(m, "symbols")
+	}
 	return c
+}
+
+const maxSymbols = 32
+
+func symbolNames(m map[string]any) []string {
+	list, _ := m["symbols"].([]any)
+	var out []string
+	for _, v := range list {
+		if s, _ := v.(string); logoName(s) != "" && len(out) < maxSymbols {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// Symbol returns the path of a theme's i-th symbol image.
+func Symbol(id string, i int) (string, bool) {
+	m, err := read(id)
+	if err != nil {
+		return "", false
+	}
+	names := symbolNames(m)
+	if i < 0 || i >= len(names) {
+		return "", false
+	}
+	return image(names[i])
 }
 
 // logoName keeps a logo to a plain image file name inside the themes folder.
@@ -109,7 +146,12 @@ func Logo(id string) (string, bool) {
 	if l = logoName(l); l == "" {
 		return "", false
 	}
-	p := filepath.Join(config.ThemesDir(), l)
+	return image(l)
+}
+
+// image finds an ordinary file of a sensible size in the themes folder.
+func image(name string) (string, bool) {
+	p := filepath.Join(config.ThemesDir(), name)
 	if st, err := os.Stat(p); err != nil || !st.Mode().IsRegular() || st.Size() > 8<<20 {
 		return "", false
 	}

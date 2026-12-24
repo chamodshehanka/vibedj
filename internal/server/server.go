@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -124,6 +125,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	case p == "/api/theme/logo":
 		s.logo(w, r)
+	case strings.HasPrefix(p, "/api/theme/symbol/"):
+		s.mu.Lock()
+		id := s.Cfg.Theme
+		s.mu.Unlock()
+		n, err := strconv.Atoi(strings.TrimPrefix(p, "/api/theme/symbol/"))
+		path, ok := theme.Symbol(id, n)
+		serveImage(w, r, path, err == nil && ok)
 	case strings.HasPrefix(p, "/api/crowd"):
 		s.crowdAPI(w, r)
 	case p == "/api/info":
@@ -379,13 +387,18 @@ func (s *Server) logo(w http.ResponseWriter, r *http.Request) {
 	id := s.Cfg.Theme
 	s.mu.Unlock()
 	path, ok := theme.Logo(id)
+	serveImage(w, r, path, ok)
+}
+
+// serveImage sends one of the theme's images. The policy stops an SVG from running anything.
+func serveImage(w http.ResponseWriter, r *http.Request, path string, ok bool) {
 	if !ok {
-		fail(w, 404, "This theme has no logo")
+		fail(w, 404, "This theme has no such image")
 		return
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		fail(w, 404, "Could not open the logo")
+		fail(w, 404, "Could not open the image")
 		return
 	}
 	defer f.Close()

@@ -7,8 +7,8 @@
 import * as T from 'three';
 import type { Theme } from './themes';
 
-export type VisualName = 'lasers' | 'tunnel' | 'core' | 'city';
-export const VISUALS: readonly VisualName[] = ['lasers', 'tunnel', 'core', 'city'];
+export type VisualName = 'lasers' | 'tunnel' | 'core' | 'city' | 'symbols';
+export const VISUALS: readonly VisualName[] = ['lasers', 'tunnel', 'core', 'city', 'symbols'];
 export type VisualChoice = VisualName | 'auto' | 'off';
 
 export interface Pulse {
@@ -56,6 +56,9 @@ export class Visuals {
   private dust!: T.Points;
   private dustMat!: T.ShaderMaterial;
   private bars!: T.InstancedMesh;
+  /** Scenes this theme can show: "symbols" needs images from the theme. */
+  private scenes: VisualName[];
+  private signs: { s: T.Sprite; ratio: number }[] = [];
   private burst!: T.Points;
   private burstMat!: T.ShaderMaterial;
   private wave!: T.Mesh<T.BufferGeometry, T.MeshBasicMaterial>;
@@ -68,8 +71,9 @@ export class Visuals {
     this.world.fog = new T.Fog(theme.bg, 30, 120);
     this.colors = theme.palette.map((c) => new T.Color(c));
     this.additive = theme.mode === 'dark'; // light adds up on black; on white it would vanish
+    this.scenes = VISUALS.filter((n) => n !== 'symbols' || !!theme.symbols?.length);
     for (const n of VISUALS) { this.groups[n] = new T.Group(); this.world.add(this.groups[n]); }
-    this.makeLasers(); this.makeTunnel(); this.makeCore(); this.makeCity(); this.makeDrop(theme);
+    this.makeLasers(); this.makeTunnel(); this.makeCore(); this.makeCity(); this.makeSymbols(theme.symbols || []); this.makeDrop(theme);
     this.world.add(this.cam);
   }
 
@@ -129,6 +133,42 @@ export class Visuals {
     this.bars.frustumCulled = false; this.groups.city.add(this.bars);
   }
 
+  /** The theme's own symbols, always facing the audience and in proportion, so they are never distorted. */
+  private makeSymbols(urls: string[]) {
+    if (!urls.length) return;
+    const tex: { t: T.CanvasTexture; ratio: number }[] = [];
+    let ready = 0;
+    const done = () => {
+      if (++ready < urls.length) return;
+      const ok = tex.filter(Boolean); if (!ok.length) return;
+      for (let i = 0; i < 72; i++) {
+        const { t, ratio } = ok[i % ok.length], s = new T.Sprite(new T.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false }));
+        this.groups.symbols.add(s); this.signs.push({ s, ratio });
+      }
+    };
+    urls.forEach((u, i) => {
+      const img = new Image();
+      img.onload = () => {
+        const w = img.naturalWidth || 256, h = img.naturalHeight || 256, k = 320 / Math.max(w, h), c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+        const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; tex[i] = { t, ratio: c.width / c.height }; done();
+      };
+      img.onerror = done; img.src = u;
+    });
+  }
+
+  private symbols(p: Pulse, t: number, kick: number, amp: number, hot: number) {
+    // A field that flies towards the crowd. Every fourth beat's row jumps with the kick, and a build pulls them in.
+    const depth = 90, n = this.signs.length;
+    this.signs.forEach(({ s, ratio }, i) => {
+      const z = (((i / n) * depth + this.travel * 0.9) % depth + depth) % depth, lap = Math.floor((i / n * depth + this.travel * 0.9) / depth), a = hash(i * 3.1 + lap) * TAU, near = z / depth;
+      const r = (7 + hash(i * 7.7 + lap) * 17) * (1 - p.build * 0.55 + hot * 0.4), jump = (i + Math.floor(p.beat)) % 4 === 0 ? kick : kick * 0.25;
+      s.position.set(Math.cos(a + t * 0.07) * r * 1.35, Math.sin(a + t * 0.07) * r * 0.8 + jump * 0.9, z - depth);
+      const big = (2.6 + hash(i) * 2.2) * (1 + jump * 0.32 + hot * 0.35 + amp * 0.12); s.scale.set(ratio >= 1 ? big : big * ratio, ratio >= 1 ? big / ratio : big, 1);
+      s.material.opacity = Math.min(1, near * 3.2) * Math.min(1, (1 - near) * 9);
+    });
+  }
+
   /** The drop: a particle burst, a shockwave and one soft flash. Shown over any scene. */
   private makeDrop(theme: Theme) {
     const n = 2600, dir = new Float32Array(n * 3), col = new Float32Array(n * 3), seed = new Float32Array(n);
@@ -160,8 +200,8 @@ export class Visuals {
     this.time += p.dt; const t = this.time, age = t - this.dropAt, calm = this.still ? 0.25 : 1;
     const hot = Math.exp(-age * 0.45) * (age < 12 ? 1 : 0), kick = p.kick * calm, amp = p.on ? 0.35 + p.level * 0.65 : 0.15;
     // Auto: a new scene every 16 bars, and on every drop.
-    if (this.choice === 'auto') this.scene = VISUALS[(((Math.floor(p.beat / 64) + this.shift) % 4) + 4) % 4];
-    else if (this.choice !== 'off') this.scene = this.choice;
+    if (this.choice === 'auto') { const n = this.scenes.length; this.scene = this.scenes[(((Math.floor(p.beat / 64) + this.shift) % n) + n) % n]; }
+    else if (this.choice !== 'off') this.scene = this.scenes.includes(this.choice) ? this.choice : 'lasers';
     const off = this.choice === 'off';
     for (const n of VISUALS) this.groups[n].visible = !off && n === this.scene;
     this.travel += p.dt * calm * (p.on ? 7 + p.level * 9 + p.build * 26 + hot * 30 : 2.5);

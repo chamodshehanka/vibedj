@@ -274,7 +274,7 @@ async function ask(text: string) {
   if (/^stop[.!]*$/i.test(text)) { stopPlan('Stopped. You have every control.'); return; }
   const shout = /^(?:screen|stage)\s*:\s*([\s\S]+)$/i.exec(text);
   if (shout) { toStage({ kind: 'shout', text: shout[1].trim().slice(0, 140) }); say('On the stage screen: ' + shout[1].trim().slice(0, 140)); return; }
-  const look = /^visuals?\s*:?\s*(lasers?|tunnel|core|city|auto|off)$/i.exec(text);
+  const look = /^visuals?\s*:?\s*(lasers?|tunnel|core|city|symbols|auto|off)$/i.exec(text);
   if (look) { visualNow = look[1].toLowerCase().replace(/^laser$/, 'lasers') as VisualChoice; sendStage(); say('Stage visuals: ' + visualNow + '.'); return; }
   if (/^(?:screen|stage)\s*:?\s*clear$/i.test(text)) { toStage({ kind: 'shout', text: '' }); say('Stage message cleared.'); return; }
   if (!brain) { say('No AI is set up. Start a message with screen: to show it on the stage screen.'); return; }
