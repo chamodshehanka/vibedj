@@ -149,12 +149,12 @@ func TestClaudeCode(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "should-not-pass")
 
 	c := config.Defaults()
-	c.Provider = "claudecode"
+	c.Provider = config.ProviderClaudeCode
 	info := Available(c)
-	if info.Current == nil || *info.Current != "claudecode" {
+	if info.Current == nil || *info.Current != config.ProviderClaudeCode {
 		t.Fatalf("claudecode not current: %+v", info)
 	}
-	res, err := Plan(context.Background(), c, Request{Provider: "claudecode", Request: "drop it"})
+	res, err := Plan(context.Background(), c, Request{Provider: config.ProviderClaudeCode, Request: "drop it"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func TestClaudeCode(t *testing.T) {
 
 	ClaudeBin = dir + "/missing"
 	for _, p := range Available(c).Providers {
-		if p.ID == "claudecode" && p.Ready {
+		if p.ID == config.ProviderClaudeCode && p.Ready {
 			t.Error("claudecode ready without the CLI")
 		}
 	}
