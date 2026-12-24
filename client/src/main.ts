@@ -4,6 +4,8 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import * as AU from './audio';
 import { clean, RULES, findDrops, digits } from './brain';
+import { THEMES, applyCss, current } from './themes';
+import type { StageMsg } from './stage-feed';
 import type {
   AnalyzeResult, AutoMix, Control, ControlKey, Deck, DeckId, LibrarySong, PhonesMode, Plan, PlayerMsg,
   SavedAnalysis, Song, State, Step, WaveMap,
@@ -26,8 +28,9 @@ const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const say = (t: string) => { if (!hush) $('say').textContent = t; };
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches, FONT = '"Saira Semi Condensed", system-ui, sans-serif', REV = 1.8;
-const COL: Record<DeckId, string> = { a: '#ff8a33', b: '#5b9aff' };
-const PADS = ['#ff5a4a', '#ffb02e', '#f5e14c', '#46d17c', '#38c9d6', '#5b8cff', '#a678ff', '#ff6fb5'];
+const THEME = current(); applyCss(THEME);
+const COL: Record<DeckId, string> = THEME.deck;
+const PADS = THEME.pads;
 const DECKS = ['a', 'b'] as const;
 const other = (d: DeckId): DeckId => (d === 'a' ? 'b' : 'a');
 const isDeck = (v: unknown): v is DeckId => v === 'a' || v === 'b';
@@ -234,7 +237,7 @@ async function api<R>(p: string, b?: unknown, signal?: AbortSignal): Promise<R> 
   return j as R;
 }
 const noAI = (why: string) => {
-  const v = $<HTMLInputElement>('vibe'); v.placeholder = why; v.disabled = $<HTMLButtonElement>('send').disabled = true;
+  $<HTMLInputElement>('vibe').placeholder = why + '. Type screen: to show a message on the stage';
   for (const b of $('chips').children) (b as HTMLButtonElement).disabled = true;
 };
 void (async () => {
@@ -268,7 +271,10 @@ async function ask(text: string) {
   text = text.trim(); if (!text) return;
   if (/^(go|now|drop it)[.!]*$/i.test(text) && plan && !plan.run) { void go(true); return; }
   if (/^stop[.!]*$/i.test(text)) { stopPlan('Stopped. You have every control.'); return; }
-  if (!brain) return;
+  const shout = /^(?:screen|stage)\s*:\s*([\s\S]+)$/i.exec(text);
+  if (shout) { toStage({ kind: 'shout', text: shout[1].trim().slice(0, 140) }); say('On the stage screen: ' + shout[1].trim().slice(0, 140)); return; }
+  if (/^(?:screen|stage)\s*:?\s*clear$/i.test(text)) { toStage({ kind: 'shout', text: '' }); say('Stage message cleared.'); return; }
+  if (!brain) { say('No AI is set up. Start a message with screen: to show it on the stage screen.'); return; }
   void awake(); if (asking) asking.abort();
   const ac = asking = new AbortController(), who = brain.label(); $('send').textContent = 'Wait'; say(who + ' is planning the move.');
   try {
@@ -376,7 +382,7 @@ async function load(k: Deck, file: AudioFile | undefined, from?: LibrarySong, sa
     const known = from && from.bpm && Math.abs(from.bpm / a.beat.bpm - 1) < 0.2 ? from.bpm : a.beat.bpm;
     if (AU.chan[k.d]) send(k, { free: true }); // Let the old song go before handing over the new one.
     adopt(k, { L: a.L, R: a.R, len, sr, bpm: known, first: a.beat.first, wrap: false, map: a.map, drops: a.drops }, file.name.replace(/\.[^.]+$/, ''));
-    k.libId = from ? from.id : null;
+    k.libId = from ? from.id : null; k.prompt = from && from.tags && from.tags.length ? from.tags : undefined;
     if (from && LOCAL) {
       api('/api/meta', { id: from.id, bpm: known, duration }).catch(() => {});
       if (!a.cached) api('/api/analysis/' + encodeURIComponent(from.id), { bpm: a.beat.bpm, first: a.beat.first, sure: a.beat.sure, drops: a.drops, map: packMap(a.map) }).catch(() => {});
@@ -413,14 +419,14 @@ const canvas = $<HTMLCanvasElement>('c'); let gl: T.WebGLRenderer;
 try { gl = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
 catch (e) { $('wait').textContent = 'This browser has 3D graphics turned off, so the console cannot be drawn. Try Chrome or Safari on your laptop.'; throw e; }
 gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFShadowMap; gl.toneMapping = T.NeutralToneMapping; gl.toneMappingExposure = 1.05;
-const scene = new T.Scene(), cam = new T.PerspectiveCamera(30, 1, 0.5, 200); scene.background = new T.Color('#0b0b0d'); scene.fog = new T.Fog('#0b0b0d', 48, 110);
+const scene = new T.Scene(), cam = new T.PerspectiveCamera(30, 1, 0.5, 200); scene.background = new T.Color(THEME.room); scene.fog = new T.Fog(THEME.room, 48, 110);
 { const p = new T.PMREMGenerator(gl); scene.environment = p.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.42; }
 const key = new T.DirectionalLight('#fff4e6', 2.1); key.position.set(-9, 22, -9); key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
 Object.assign(key.shadow.camera, { left: -15, right: 15, top: 11, bottom: -11, near: 5, far: 50 }); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.03; scene.add(key);
 const wash = {} as Record<DeckId, T.PointLight>;
 for (const [d, x] of [['a', -15], ['b', 15]] as const) { const l = new T.PointLight(COL[d], 60, 40, 1.6); l.position.set(x, 7, -8); scene.add(l); wash[d] = l; }
 const M = (c: string, r = 0.5, m = 0.1, o: T.MeshStandardMaterialParameters = {}) => new T.MeshStandardMaterial({ color: c, roughness: r, metalness: m, ...o });
-const mat = { table: M('#17171a', 0.72, 0.1), body: M('#1b1c1f', 0.55, 0.45), face: M('#232427', 0.62, 0.5), trim: M('#8b8d91', 0.28, 0.95), rubber: M('#101012', 0.85, 0), knob: M('#2c2d31', 0.42, 0.3), white: M('#f4f3ef', 0.5, 0), cap: M('#d9d9d6', 0.35, 0.5), slot: M('#050506', 0.9, 0) };
+const mat = { table: M(THEME.mode === 'light' ? '#c4c7cc' : '#17171a', 0.72, 0.1), body: M('#1b1c1f', 0.55, 0.45), face: M('#232427', 0.62, 0.5), trim: M('#8b8d91', 0.28, 0.95), rubber: M('#101012', 0.85, 0), knob: M('#2c2d31', 0.42, 0.3), white: M('#f4f3ef', 0.5, 0), cap: M('#d9d9d6', 0.35, 0.5), slot: M('#050506', 0.9, 0) };
 function add<Mat extends T.Material>(g: T.BufferGeometry, m: Mat, x: number, y: number, z: number, p: T.Object3D = scene, sh = true): T.Mesh<T.BufferGeometry, Mat> {
   const o = new T.Mesh(g, m); o.position.set(x, y, z); o.castShadow = sh; o.receiveShadow = true; p.add(o); return o;
 }
@@ -565,7 +571,7 @@ function deck(k: Deck, cx: number) {
   button(lx, 4.32, { name: 'Deck ' + D + ' play', r: 0.54, c: '#3ddc6e', lit: () => (k.on ? 1 : 0.3), down: () => play(k) }); print('Play', lx, 3.5, 0.26); glyph(lx, 4.32, 0.36);
   /* right column */
   const rx = cx + 3.4;
-  button(rx, -0.62, { name: 'Deck ' + D + ' sync', w: 1, h: 0.46, c: '#5b9aff', lit: () => (Math.abs(bpm(S.a) - bpm(S.b)) < 0.02 ? 1 : 0.12), down: async () => { await awake(); sync(k); } }); print('Sync', rx, -0.2, 0.23);
+  button(rx, -0.62, { name: 'Deck ' + D + ' sync', w: 1, h: 0.46, c: THEME.palette[0], lit: () => (Math.abs(bpm(S.a) - bpm(S.b)) < 0.02 ? 1 : 0.12), down: async () => { await awake(); sync(k); } }); print('Sync', rx, -0.2, 0.23);
   fader(rx, 2.4, 3.3, 'z', {
     name: 'Deck ' + D + ' tempo', id: `${k.d}.tempo`, w: 0.8, c, flip: true, def: 0.5, get: () => (k.tempo + 8) / 16,
     set: (v) => { k.synced = false; setTempo(k, Math.abs(v - 0.5) < 0.012 ? 0 : v * 16 - 8); },
@@ -857,9 +863,37 @@ if (LOCAL) {
 }
 
 /* ---------- frame ---------- */
+/* ---------- stage screen ---------- */
+/* The stage page (stage.html) listens on this channel. Same computer, same browser, no server and no AI tokens. */
+const stage = 'BroadcastChannel' in window ? new BroadcastChannel('vibedj-stage') : null;
+let shoutNow = '';
+function toStage(m: { kind: 'shout'; text: string }) { shoutNow = m.text; sendStage(); }
+let lastStage = 0;
+function sendStage() {
+  if (!stage) return;
+  const d = (k: Deck) => ({ name: k.name, on: k.on, bpm: Math.round(bpm(k) * 100) / 100, beat: beatAt(k), lvl: k.lvl, vol: k.vol, prompt: k.prompt || null });
+  const l = lead(), m: StageMsg = { kind: 'state', t: Date.now(), theme: THEME.id, a: d(S.a), b: d(S.b), xf: S.xf, lead: l ? l.d : null, plan: plan ? (plan.run ? 'running' : 'waiting') : null, shout: shoutNow };
+  stage.postMessage(m);
+}
+if (stage) stage.onmessage = (e: MessageEvent<{ kind?: string }>) => { if (e.data && e.data.kind === 'hello') sendStage(); };
+$('stagebtn').onclick = () => { window.open('stage.html' + location.search, 'vibedj-stage', 'popup,width=1280,height=720'); say('Drag the stage window to the projector, then press F there for full screen.'); };
+/* theme menu */
+{
+  const sel = $<HTMLSelectElement>('theme'), add = (id: string, name: string) => { const o = document.createElement('option'); o.value = id; o.textContent = name; sel.append(o); };
+  for (const t of Object.values(THEMES)) add(t.id, t.name);
+  if (!THEMES[THEME.id]) add(THEME.id, THEME.name);
+  if (LOCAL) api<{ id: string; name: string }[]>('/api/themes').then((list) => { for (const t of list) if (![...sel.options].some((o) => o.value === t.id)) add(t.id, t.name); sel.value = THEME.id; }).catch(() => {});
+  sel.value = THEME.id;
+  sel.addEventListener('change', async () => {
+    try { localStorage.setItem('vibedj.theme', sel.value); } catch { /* storage blocked */ }
+    if (LOCAL) await api('/api/theme', { id: sel.value }).catch(() => {});
+    const u = new URL(location.href); u.searchParams.delete('theme'); location.replace(u.href);
+  });
+}
 let last = performance.now(), frame = 0;
 function tick(now: number) {
   requestAnimationFrame(tick); const dt = Math.min(0.1, (now - last) / 1000); last = now; let busy = false;
+  if (now - lastStage > 50) { lastStage = now; sendStage(); }
   for (const d of DECKS) {
     const k = S[d], c = AU.ctx && AU.chan[d];
     if (c && k.ready && c.info.seq === k.seq && (k.on || k.hold || k.preview || Math.abs(c.info.v) > 0.001)) { k.pos = fresh(k); busy = true; }

@@ -121,6 +121,43 @@ claude mcp add vibedj -- vibedj mcp
 
 If your app can't find `vibedj`, use the full path from `which vibedj` (often `~/go/bin/vibedj`). Then try: "Look at my library and play a 20 minute warm-up set, starting around 120 BPM."
 
+## Big screens: themes and the stage screen
+
+**Themes.** Pick one from the Theme menu in the console, or with `vibedj config set theme devfest`. Built in: `classic`, `devfest` (dark, Google colours) and `devfest-light`. List them with `vibedj themes`.
+
+Make your own by putting a JSON file in `~/.config/vibedj/themes/`, for example `devfest-colombo.json`. It can extend a built-in theme and change any part, and use your own logo image from the same folder:
+
+```json
+{
+  "extends": "devfest",
+  "name": "DevFest Sri Lanka 2026",
+  "logo": "devfest-logo.png",
+  "event": { "title": "DevFest Sri Lanka 2026", "subtitle": "Opening keynote at 13:05", "until": "13:00" },
+  "tiles": ["Gemini", "Android", "Firebase", "Flutter", "Cloud"]
+}
+```
+
+Colours you can set: `bg`, `ink`, `dim`, `panel`, `room`, `deck` (`a` and `b`), `pads` (8) and `palette` (the stage colours). VibeDJ checks every value, so a typo falls back to the base theme.
+
+**Stage screen.** Press **Stage screen** in the console, drag the new window to the projector and press `F` for full screen. It shows the song that is playing, the tempo and beat, visuals on the beat in the theme colours, and the prompt words of AI tracks as tiles that light up bar by bar. It runs in the same browser as the console, with no network and no AI tokens.
+
+- `C` turns a crowd camera on, in a frame of the theme colours. `H` hides the key hints.
+- Type `screen: Make some noise!` in the prompt box to put a message on the stage, and `screen: clear` to remove it.
+- Add `?until=13:00` to the stage address (or `until` in the theme) for a countdown. The last ten seconds fill the screen, then it shows the theme's welcome line.
+
+## AI tracks with Lyria
+
+Google shut down Lyria RealTime, its live music model, on 15 December 2026, so VibeDJ makes AI tracks before the set and you mix them live like any other song.
+
+```bash
+export GEMINI_API_KEY=...        # needs paid-tier access for Lyria
+vibedj generate --name "DevFest Opener" --bpm 122 "deep house, tabla, warm pads, uplifting"
+vibedj generate --file tracks.txt   # one per line: Title | prompt | bpm
+vibedj generate --dry-run "..."     # see the full prompt without calling the API
+```
+
+Tracks go into an `AI` folder in your music folder, each with a `.vibedj.json` file holding its prompt. The stage screen shows that prompt as tiles while the track plays. Each track is one paid request; the model is set with `vibedj config set lyria lyria-3.5`. Generated audio carries Google's SynthID watermark.
+
 ## Settings
 
 `vibedj config` shows them, `vibedj config set <key> <value>` changes one. Keys: `music`, `port`, `open`, `provider`, `models.claude`, `models.gemini`, `models.openai`, `models.ollama`, `ollamaUrl`, `openaiBaseUrl`. The file is `~/.config/vibedj/config.json` (or `$VIBEDJ_HOME`). Song analysis is saved next to it in `analysis/`; delete that folder to redo it.

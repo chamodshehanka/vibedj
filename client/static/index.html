@@ -7,6 +7,7 @@
 <meta name="claude:search" content="A playable 3D DJ console in the browser, with two jog-wheel decks and a two-channel mixer in a dark club booth. Load your own audio files, scratch, set hot cues, loop, sync tempo, use EQ and filter, preview a deck in headphones, play songs from a music library, drive it from the keyboard, type a vibe for an AI to mix, and crossfade by hand or with auto mix. Also a virtual DJ controller, turntables, CDJ-style decks.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="fonts.css">
+<script src="theme.js"></script>
 <style>
 :root{color-scheme:dark;--bg:#0b0b0d;--ink:#f3f2ef;--dim:#b3b1ac;--a:#ff8a33;--b:#6ba4ff}
 *{box-sizing:border-box;min-width:0}
@@ -26,7 +27,7 @@ h1{margin:0;font-size:22px;font-weight:700;line-height:1;text-align:center}
 .deck{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .deck p{margin:0;flex:1 1 90px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .deck:last-of-type{flex-direction:row}
-#da .btn{background:#a64500}#db .btn{background:#2457b8}
+#da .btn{background:color-mix(in srgb,var(--a) 62%,#000);color:#fff}#db .btn{background:color-mix(in srgb,var(--b) 62%,#000);color:#fff}
 .deck input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 .bpm{display:flex;align-items:center;gap:6px;color:var(--dim)}
 .bpm input{width:84px;height:44px;padding:0 8px;border:1px solid #6a6a70;border-radius:6px;background:#161618;color:var(--ink)}
@@ -61,9 +62,15 @@ kbd{display:inline-block;min-width:26px;padding:1px 6px;border:1px solid #6a6a70
 .chk{display:flex;align-items:center;gap:8px;min-height:44px;flex:1;color:#d6d4cf}.chk input{width:20px;height:20px}
 #llist{overflow:auto;flex:1;margin:0 -16px;padding:0 16px}.row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #2a2a2f}
 .info{flex:1;min-width:0}.tt{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.meta{color:var(--dim);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.num{color:#d6d4cf;font-size:14px;white-space:nowrap;text-align:right}.toa{background:#a64500}.tob{background:#2457b8}.toa,.tob{min-width:44px;padding:0}
+.num{color:#d6d4cf;font-size:14px;white-space:nowrap;text-align:right}.toa{background:color-mix(in srgb,var(--a) 62%,#000);color:#fff}.tob{background:color-mix(in srgb,var(--b) 62%,#000);color:#fff}.toa,.tob{min-width:44px;padding:0}
 .mid{display:flex;align-items:center;justify-content:center;gap:12px}#libbtn{background:#f3f2ef;color:#111}
 dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 16px;margin:0 0 18px}dt{font-weight:700}dd{margin:0;color:#d6d4cf}
+[data-mode=light] button,[data-mode=light] label.btn{background:#e3e5e8}[data-mode=light] button:hover,[data-mode=light] label.btn:hover{background:#d4d7db}
+[data-mode=light] #vibe,[data-mode=light] select,[data-mode=light] .bpm input,[data-mode=light] .lt input[type=search]{background:#fff;border-color:#9aa0a6;color:var(--ink)}
+[data-mode=light] #vibe::placeholder{color:#5f6368}[data-mode=light] #send,[data-mode=light] #libbtn{background:#202124;color:#fff}
+[data-mode=light] #views [aria-pressed=true]{background:#202124;color:#fff}[data-mode=light] :focus-visible{outline-color:#1a73e8}
+[data-mode=light] dialog,[data-mode=light] #lib{background:var(--panel);color:var(--ink)}[data-mode=light] .tip,[data-mode=light] dd,[data-mode=light] .keys th,[data-mode=light] .num,[data-mode=light] .chk{color:#3c4043}
+[data-mode=light] kbd{background:#fff;border-color:#9aa0a6}[data-mode=light] .row{border-color:#dadce0}
 </style>
 <main><p id="wait">Setting up the console</p><canvas id="c" tabindex="0" aria-label="3D DJ console. Open Controls for keyboard keys."></canvas></main>
 <footer>
@@ -73,6 +80,8 @@ dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 16px;margin:0 0
   <div id="views" role="group" aria-label="Camera"><button data-v="all" aria-pressed="true">All</button><button data-v="a" aria-pressed="false">Deck A</button><button data-v="mix" aria-pressed="false">Mixer</button><button data-v="b" aria-pressed="false">Deck B</button></div>
   <label class="ph" id="aiwrap" hidden>AI <select id="model"></select></label>
   <label class="ph">Headphones <select id="phones"><option value="solo">Solo, no cable</option><option value="splitL">Split: phones on right</option><option value="splitR">Split: phones on left</option></select></label>
+  <label class="ph">Theme <select id="theme"></select></label>
+  <button id="stagebtn">Stage screen</button>
   <button id="help">Keys</button>
 </footer>
 <dialog id="dlg" aria-labelledby="dh"><h2 id="dh" tabindex="-1" autofocus>Keys and controls</h2>

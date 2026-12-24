@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -26,10 +27,18 @@ type Config struct {
 	Models        Models `json:"models"`
 	OllamaURL     string `json:"ollamaUrl"`
 	OpenAIBaseURL string `json:"openaiBaseUrl"`
+	Theme         string `json:"theme"`
+	Lyria         string `json:"lyria"`
 }
 
+// ThemeName is the shape of a theme name: a built-in one, or a file in the themes folder.
+var ThemeName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+
+// ThemesDir holds custom themes: one JSON file each, plus any logo images they use.
+func ThemesDir() string { return filepath.Join(Dir(), "themes") }
+
 // Keys lists the settings "vibedj config set" accepts.
-var Keys = []string{"music", "port", "open", "provider", "models.claude", "models.gemini", "models.openai", "models.ollama", "ollamaUrl", "openaiBaseUrl"}
+var Keys = []string{"music", "port", "open", "provider", "models.claude", "models.gemini", "models.openai", "models.ollama", "ollamaUrl", "openaiBaseUrl", "theme", "lyria"}
 
 func Defaults() Config {
 	home, _ := os.UserHomeDir()
@@ -37,6 +46,7 @@ func Defaults() Config {
 		Music: filepath.Join(home, "Music"), Port: 4242, Open: true, Provider: "auto",
 		Models:    Models{Claude: "claude-haiku-5-5", Gemini: "gemini-flash-latest", OpenAI: "gpt-5-mini", Ollama: "llama3.2"},
 		OllamaURL: "http://127.0.0.1:11434", OpenAIBaseURL: "https://api.openai.com/v1",
+		Theme: "classic", Lyria: "lyria-3.5",
 	}
 }
 
@@ -113,6 +123,16 @@ func Set(key, value string) (string, error) {
 		c.OllamaURL = value
 	case "openaiBaseUrl":
 		c.OpenAIBaseURL = value
+	case "theme":
+		if !ThemeName.MatchString(value) {
+			return "", errors.New("a theme name uses lower-case letters, digits and dashes, like devfest")
+		}
+		c.Theme = value
+	case "lyria":
+		if !ThemeName.MatchString(value) && !strings.Contains(value, ".") {
+			return "", errors.New("give a Lyria model name, like lyria-3.5")
+		}
+		c.Lyria = value
 	default:
 		return "", fmt.Errorf("unknown setting %q; settings: %s", key, strings.Join(Keys, ", "))
 	}

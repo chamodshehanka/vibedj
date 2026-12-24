@@ -105,4 +105,5 @@ func TestCommandNeedsScreen(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 }
+
 var _ = http.MethodGet

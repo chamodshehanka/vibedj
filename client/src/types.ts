@@ -63,6 +63,8 @@ export interface Deck {
   preview?: boolean;
   synced?: boolean;
   libId?: string | null;
+  /** Words from the prompt that made this song, for AI-generated tracks. Shown as tiles on the stage. */
+  prompt?: string[];
   over?: HTMLCanvasElement | null;
   screen?: Screen;
   hub?: Hub;
@@ -129,6 +131,9 @@ export interface LibrarySong {
   duration: number | null;
   bpm: number | null;
   key: string | null;
+  /** For tracks made with vibedj generate: the prompt, and its key words. */
+  prompt?: string;
+  tags?: string[];
 }
 
 /** A saved analysis, as the Go server stores it. The waveform is packed as base64. */

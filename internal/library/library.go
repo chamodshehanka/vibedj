@@ -21,9 +21,9 @@ import (
 )
 
 var (
-	audioExt = regexp.MustCompile(`(?i)\.(mp3|m4a|aac|wav|flac|ogg|oga|opus|aif|aiff)$`)
+	audioExt    = regexp.MustCompile(`(?i)\.(mp3|m4a|aac|wav|flac|ogg|oga|opus|aif|aiff)$`)
 	artistTitle = regexp.MustCompile(`^(.+?)\s+-\s+(.+)$`)
-	types = map[string]string{"mp3": "audio/mpeg", "m4a": "audio/mp4", "aac": "audio/aac", "wav": "audio/wav", "flac": "audio/flac", "ogg": "audio/ogg", "oga": "audio/ogg", "opus": "audio/ogg", "aif": "audio/aiff", "aiff": "audio/aiff"}
+	types       = map[string]string{"mp3": "audio/mpeg", "m4a": "audio/mp4", "aac": "audio/aac", "wav": "audio/wav", "flac": "audio/flac", "ogg": "audio/ogg", "oga": "audio/ogg", "opus": "audio/ogg", "aif": "audio/aiff", "aiff": "audio/aiff"}
 )
 
 // Song is what the console and agents see.
@@ -37,7 +37,10 @@ type Song struct {
 	BPM      *float64 `json:"bpm"`
 	Key      *string  `json:"key"`
 	Folder   string   `json:"folder"`
-	full     string
+	// Prompt and Tags come from a .vibedj.json file next to a track made with "vibedj generate".
+	Prompt string   `json:"prompt,omitempty"`
+	Tags   []string `json:"tags,omitempty"`
+	full   string
 }
 
 // entry is what is cached on disk for each file, keyed by its path in the music folder.
@@ -140,6 +143,16 @@ func (l *Library) fill(s *Song, c *entry) {
 	s.BPM = c.BPM
 	if s.BPM == nil {
 		s.BPM = c.TagBPM
+	}
+	s.Prompt, s.Tags = "", nil
+	if sc, ok := ReadSidecar(s.full); ok {
+		s.Prompt, s.Tags = sc.Prompt, sc.Tags
+		if sc.Title != "" {
+			s.Title = sc.Title
+		}
+		if sc.Artist != "" {
+			s.Artist = sc.Artist
+		}
 	}
 	s.Key = nil
 	if c.Key != "" {
@@ -402,4 +415,39 @@ func (l *Library) SaveAnalysis(id string, a Analysis) bool {
 		return false
 	}
 	return os.WriteFile(l.analysisPath(id), b, 0o644) == nil
+}
+
+// Sidecar is what "vibedj generate" writes next to a track: the prompt that made it, and its key words.
+type Sidecar struct {
+	Title   string   `json:"title"`
+	Artist  string   `json:"artist,omitempty"`
+	Prompt  string   `json:"prompt"`
+	Tags    []string `json:"tags,omitempty"`
+	Model   string   `json:"model,omitempty"`
+	Created string   `json:"created,omitempty"`
+}
+
+// SidecarPath is where a track's sidecar lives: "Song.mp3" has "Song.vibedj.json".
+func SidecarPath(audio string) string {
+	return strings.TrimSuffix(audio, filepath.Ext(audio)) + ".vibedj.json"
+}
+
+// ReadSidecar reads a track's sidecar, if it has a small, valid one. Tags are cut to 8 short words.
+func ReadSidecar(audio string) (Sidecar, bool) {
+	var sc Sidecar
+	b, err := os.ReadFile(SidecarPath(audio))
+	if err != nil || len(b) > 32<<10 || json.Unmarshal(b, &sc) != nil {
+		return Sidecar{}, false
+	}
+	if len(sc.Prompt) > 2000 {
+		sc.Prompt = sc.Prompt[:2000]
+	}
+	var tags []string
+	for _, t := range sc.Tags {
+		if t = strings.TrimSpace(t); t != "" && len(t) <= 32 && len(tags) < 8 {
+			tags = append(tags, t)
+		}
+	}
+	sc.Tags = tags
+	return sc, true
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/chamodshehanka/vibedj/internal/library"
 	"github.com/chamodshehanka/vibedj/internal/mcpserver"
 	"github.com/chamodshehanka/vibedj/internal/server"
+	"github.com/chamodshehanka/vibedj/internal/theme"
 )
 
 var version = "dev"
@@ -30,6 +31,8 @@ Usage
   vibedj mcp                                          MCP server for Claude Code, Antigravity, Cursor...
   vibedj config                                       Show settings
   vibedj config set <key> <value>                     Change a setting (saved)
+  vibedj generate [options] "<prompt>"                Make an AI track with Lyria into your music folder
+  vibedj themes                                       List themes; pick one with: vibedj config set theme devfest
   vibedj version
 
 Examples
@@ -37,6 +40,7 @@ Examples
   vibedj config set music ~/Music/DJ
   vibedj config set provider gemini
   vibedj config set models.claude claude-sonnet-5-5
+  vibedj generate --name "DevFest Opener" --bpm 122 "deep house, tabla, warm pads, uplifting"
 
 AI providers (keys are read from the environment, never saved):
   ANTHROPIC_API_KEY   Claude        GEMINI_API_KEY   Gemini
@@ -75,6 +79,18 @@ func main() {
 		fmt.Printf("music: %s\nport: %d\nopen: %v\nprovider: %s\nmodels: claude=%s gemini=%s openai=%s ollama=%s\nollamaUrl: %s\nopenaiBaseUrl: %s\n",
 			c.Music, c.Port, c.Open, c.Provider, c.Models.Claude, c.Models.Gemini, c.Models.OpenAI, c.Models.Ollama, c.OllamaURL, c.OpenAIBaseURL)
 		return
+	case "themes":
+		for _, t := range theme.List() {
+			mark := "  "
+			if t.ID == config.Load().Theme {
+				mark = "* "
+			}
+			fmt.Printf("%s%-16s %s\n", mark, t.ID, t.Name)
+		}
+		fmt.Printf("\nCustom themes go in %s as <name>.json. Pick one with: vibedj config set theme <name>\n", config.ThemesDir())
+		return
+	case "generate":
+		os.Exit(generate(args))
 	case "", "mcp", "start":
 	default:
 		fmt.Fprintf(os.Stderr, "Unknown command %q.\n\n%s", cmd, help)
@@ -182,4 +198,3 @@ func openBrowser(url string) {
 	}
 	_ = c.Start()
 }
-
