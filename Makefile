@@ -4,7 +4,7 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
 .PHONY: client build install test release clean
 
 client:
-	cd client && npm install --no-audit --no-fund && npx tsc -p . && node build.mjs
+	cd client && npm install --no-audit --no-fund && npm run typecheck && npm run build
 
 build: client
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o vibedj ./cmd/vibedj

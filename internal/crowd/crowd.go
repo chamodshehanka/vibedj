@@ -16,7 +16,6 @@ const (
 	maxOptions     = 4
 	maxLabel       = 24
 	maxVoters      = 5000
-	perIPVotes     = 6                      // one phone each, plus a few for people sharing an address
 	reactGap       = 700 * time.Millisecond // per phone
 	reactPerSecond = 40                     // for the whole room
 )
@@ -64,11 +63,27 @@ type Hub struct {
 	inWindow int
 	timer    *time.Timer
 	Emit     func(Event)
-	stop     chan struct{}
+	// PerIP is how many phones may vote from one network address. On the laptop's own Wi-Fi each phone has its
+	// own address, so a few is plenty. Behind a tunnel or on the internet a whole hall can share one address.
+	PerIP int
+	stop  chan struct{}
+}
+
+const (
+	PerIPLocal  = 6
+	PerIPShared = 3000
+)
+
+// Host is what the console needs from a vote, whether it is counted here (Hub) or by the cloud service.
+type Host interface {
+	State(voter string) State
+	Start(labels []string, seconds int) (State, error)
+	End()
 }
 
 func New(emit func(Event)) *Hub {
-	h := &Hub{Emit: emit, pending: make([]int, len(Emojis)), lastReac: map[string]time.Time{}, stop: make(chan struct{})}
+	h := &Hub{Emit: emit, PerIP: PerIPLocal, seq: int(time.Now().Unix()), // ids keep rising across restarts
+		pending: make([]int, len(Emojis)), lastReac: map[string]time.Time{}, stop: make(chan struct{})}
 	go h.flush()
 	return h
 }
@@ -170,6 +185,15 @@ func (h *Hub) stateLocked(voter string) State {
 // State returns the poll as a phone sees it.
 func (h *Hub) State(voter string) State {
 	h.mu.Lock()
+	late, id := h.p != nil && !h.p.done && time.Now().After(h.p.ends), 0
+	if late {
+		id = h.p.id
+	}
+	h.mu.Unlock()
+	if late { // the timer can run late when a cloud host pauses the process between requests
+		h.end(id)
+	}
+	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.stateLocked(voter)
 }
@@ -179,7 +203,7 @@ func (h *Hub) Vote(voter, ip string, id, choice int) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	p := h.p
-	if p == nil || p.done || p.id != id {
+	if p == nil || p.done || p.id != id || time.Now().After(p.ends) {
 		return errors.New("that vote has closed")
 	}
 	if choice < 0 || choice >= len(p.labels) {
@@ -188,7 +212,7 @@ func (h *Hub) Vote(voter, ip string, id, choice int) error {
 	if old, ok := p.voters[voter]; ok {
 		p.counts[old]--
 	} else {
-		if len(p.voters) >= maxVoters || p.perIP[ip] >= perIPVotes {
+		if len(p.voters) >= maxVoters || p.perIP[ip] >= h.PerIP {
 			return errors.New("too many votes from this network address")
 		}
 		p.perIP[ip]++

@@ -3,7 +3,7 @@ version: 2
 project_name: vibedj
 before:
   hooks:
-    - sh -c "cd client && npm ci && npx tsc -p . && node build.mjs"
+    - sh -c "cd client && npm ci && npm run typecheck && npm run build"
 builds:
   - main: ./cmd/vibedj
     binary: vibedj

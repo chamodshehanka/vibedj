@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -29,6 +30,7 @@ const help = `VibeDJ: a 3D DJ console for your music folder, with AI vibe prompt
 Usage
   vibedj [--music <folder>] [--port <n>] [--no-open]   Start the console
   vibedj --crowd [--crowd-port 4243] [--crowd-url URL] Also let the audience vote and react from their phones
+  vibedj --crowd-cloud https://...run.app              The same over the internet, through your Cloud Run service
   vibedj mcp                                          MCP server for Claude Code, Antigravity, Cursor...
   vibedj config                                       Show settings
   vibedj config set <key> <value>                     Change a setting (saved)
@@ -115,6 +117,7 @@ func main() {
 	noOpen := fs.Bool("no-open", false, "don't open the browser")
 	crowdOn := fs.Bool("crowd", false, "let phones on this network vote and react")
 	crowdPort := fs.Int("crowd-port", 4243, "port for the phone vote page")
+	crowdCloud := fs.String("crowd-cloud", "", "address of your voting service, or off for Wi-Fi voting")
 	crowdURL := fs.String("crowd-url", "", "address phones should open, if not this computer's own")
 	showVersion := fs.Bool("version", false, "print the version")
 	_ = fs.Parse(args)
@@ -163,19 +166,8 @@ func main() {
 		return
 	}
 	lib, srv, err := start(cfg)
-	if err == nil && *crowdOn {
-		urls := server.LANURLs(*crowdPort)
-		if *crowdURL != "" {
-			urls = append([]string{*crowdURL}, urls...)
-		}
-		srv.EnableCrowd(urls)
-		if _, cerr := srv.StartCrowd(*crowdPort); cerr != nil {
-			log.Printf("Phone voting could not start on port %d: %v", *crowdPort, cerr)
-		} else if len(urls) == 0 {
-			log.Printf("Phone voting is on, but this computer has no network address phones can reach. Join the venue Wi-Fi or a hotspot.")
-		} else {
-			log.Printf("Phone voting: phones on this network open %s (the stage screen shows a QR code)", urls[0])
-		}
+	if err == nil && (*crowdOn || *crowdCloud != "") {
+		startCrowd(srv, cfg, *crowdCloud, *crowdURL, *crowdPort)
 	}
 	if err != nil {
 		if strings.Contains(err.Error(), "address already in use") {
@@ -199,6 +191,43 @@ func main() {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	<-stop
+}
+
+// startCrowd turns phone voting on: through the cloud service if one is set, otherwise over the local network.
+func startCrowd(srv *server.Server, cfg config.Config, cloud, url string, port int) {
+	if cloud == "" && url == "" {
+		cloud = cfg.CrowdCloud
+	}
+	if cloud != "" && cloud != "off" {
+		err := srv.EnableCloudCrowd(context.Background(), cloud, os.Getenv("VIBEDJ_CROWD_KEY"))
+		if err == nil {
+			log.Printf("Phone voting: phones open %s from any network (the stage screen shows a QR code)", srv.CrowdURLs[0])
+			return
+		}
+		log.Printf("Cloud voting did not start: %v\nUsing Wi-Fi voting instead.", err)
+	}
+	urls := server.LANURLs(port)
+	if url != "" {
+		urls = append([]string{url}, urls...)
+	}
+	hub := srv.EnableCrowd(urls, url != "")
+	if _, err := srv.StartCrowd(hub, port); err != nil {
+		log.Printf("Phone voting could not start on port %d: %v", port, err)
+		return
+	}
+	if len(urls) == 0 {
+		log.Printf("Phone voting is on, but this computer has no network address phones can reach. Join the venue Wi-Fi or a hotspot.")
+		return
+	}
+	log.Printf("Phone voting: phones open %s (the stage screen shows a QR code)", urls[0])
+	if url != "" {
+		return
+	}
+	if len(urls) > 1 {
+		log.Printf("  Other addresses of this computer: %s", strings.Join(urls[1:], "  "))
+		log.Printf("  If phones can't connect, use the Wi-Fi one: vibedj --crowd --crowd-url <address>")
+	}
+	log.Printf("  Phones must be on the same Wi-Fi, and the firewall must allow vibedj (macOS: System Settings > Network > Firewall).")
 }
 
 func start(cfg config.Config) (*library.Library, *server.Server, error) {

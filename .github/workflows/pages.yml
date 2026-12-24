@@ -25,17 +25,10 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: client/package-lock.json
-      - name: Bundle the console
-        run: cd client && npm ci && node build.mjs
-      - name: Put the site together
+      - name: Build the website and browser demo
         run: |
-          mkdir -p _site/app
-          cp -r site/* _site/
-          cp -r web/dist/* _site/app/
-          touch _site/.nojekyll
-          v="$(tr -d '[:space:]' < VERSION)"
-          sed -i "s/__VERSION__/$v/g" _site/index.html
-          ! grep -q __VERSION__ _site/index.html
+          cd client && npm ci && npm run build:site && cd ..
+          test -f _site/index.html && test -f _site/app/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

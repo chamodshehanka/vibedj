@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"log"
 	"net"
 	"net/http"
@@ -21,9 +20,9 @@ import (
 	"github.com/chamodshehanka/vibedj/internal/ai"
 	"github.com/chamodshehanka/vibedj/internal/config"
 	"github.com/chamodshehanka/vibedj/internal/crowd"
+	"github.com/chamodshehanka/vibedj/internal/crowdweb"
 	"github.com/chamodshehanka/vibedj/internal/library"
 	"github.com/chamodshehanka/vibedj/internal/theme"
-	"github.com/chamodshehanka/vibedj/web"
 )
 
 var localHost = regexp.MustCompile(`^(localhost|127\.0\.0\.1|\[::1\]):\d+$`)
@@ -40,7 +39,7 @@ type Server struct {
 	stateAt time.Time
 
 	// Crowd is set when phone voting is on. CrowdURLs are the addresses phones can use.
-	Crowd     *crowd.Hub
+	Crowd     crowd.Host
 	CrowdURLs []string
 }
 
@@ -249,17 +248,24 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) static(w http.ResponseWriter, r *http.Request) {
-	dist, _ := fs.Sub(web.Dist, "dist")
-	name := strings.TrimPrefix(r.URL.Path, "/")
-	if name == "" {
-		name = "index.html"
-	}
-	if _, err := fs.Stat(dist, name); err != nil {
-		http.Error(w, "Not found", 404)
+	switch r.URL.Path {
+	case "/", "/index.html":
+		// The console lives at /app/, as it does on the website. Keep ?theme= and the like.
+		u := "/app/"
+		if r.URL.RawQuery != "" {
+			u += "?" + r.URL.RawQuery
+		}
+		http.Redirect(w, r, u, http.StatusFound)
+		return
+	case "/stage.html": // the address before 0.4
+		u := "/stage/"
+		if r.URL.RawQuery != "" {
+			u += "?" + r.URL.RawQuery
+		}
+		http.Redirect(w, r, u, http.StatusFound)
 		return
 	}
-	w.Header().Set("x-content-type-options", "nosniff")
-	http.ServeFileFS(w, r, dist, name)
+	crowdweb.ServeDist(w, r)
 }
 
 // events keeps a stream open to each console tab, for commands from agents.

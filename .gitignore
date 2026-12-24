@@ -1,3 +1,10 @@
 /vibedj
 /dist/
 client/node_modules/
+client/.next/
+client/out/
+client/public/
+client/next-env.d.ts
+client/engine/threads.gen.ts
+client/*.tsbuildinfo
+/_site/

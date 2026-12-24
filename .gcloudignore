@@ -1,0 +1,8 @@
+/.git/
+/.github/
+/client/
+/site/
+/_site/
+/dist/
+/vibedj
+*.zip

@@ -1,0 +1,45 @@
+:root { --bg: #0b0b0d; --panel: #141418; --line: #26262d; --text: #ececf1; --dim: #9a9aa6; --a: #e8731a; --b: #3c7bf0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.55 "Saira Semi Condensed", system-ui, sans-serif; }
+  a { color: inherit; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 20px 0; }
+  .logo { font-weight: 700; font-size: 22px; letter-spacing: .02em; text-decoration: none; display: inline-flex; align-items: center; gap: 10px; }
+  .logo span span { color: var(--a); } .logo b { color: var(--b); font-weight: 700; }
+  nav a { color: var(--dim); text-decoration: none; margin-left: 22px; } nav a:hover { color: var(--text); }
+  .hero { padding: 48px 0 28px; text-align: center; }
+  h1 { font-size: clamp(36px, 6vw, 62px); line-height: 1.05; margin: 0 0 16px; font-weight: 700; }
+  h1 em { font-style: normal; background: linear-gradient(90deg, var(--a), var(--b)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lead { color: var(--dim); font-size: 20px; max-width: 680px; margin: 0 auto 28px; }
+  .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .btn { display: inline-block; padding: 12px 22px; border-radius: 10px; font-weight: 600; text-decoration: none; border: 1px solid var(--line); }
+  .btn.main { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .btn:hover { filter: brightness(1.12); }
+  .shot { margin: 40px auto 0; border-radius: 14px; border: 1px solid var(--line); overflow: hidden; box-shadow: 0 30px 80px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.03); }
+  .shot img { display: block; width: 100%; height: auto; }
+  section { padding: 64px 0 8px; }
+  h2 { font-size: 32px; margin: 0 0 22px; font-weight: 700; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+  .card h3 { margin: 0 0 6px; font-size: 19px; } .card p { margin: 0; color: var(--dim); }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; vertical-align: 1px; }
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; overflow-x: auto; font: 15px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; margin: 0 0 14px; }
+  pre .c { color: #6f6f7c; }
+  .steps pre { white-space: pre-wrap; word-break: break-word; }
+  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
+  .steps h3 { margin: 0 0 8px; font-size: 18px; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  th { color: var(--dim); font-weight: 500; } tr:last-child td { border-bottom: 0; }
+  kbd { display: inline-block; min-width: 26px; padding: 1px 7px; border: 1px solid #3a3a44; border-bottom-width: 3px; border-radius: 6px; background: #1c1c22; font: 14px ui-monospace, Menlo, monospace; text-align: center; }
+  .note { color: var(--dim); font-size: 15px; }
+  .pill { display: inline-block; margin-bottom: 18px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 999px; color: var(--dim); text-decoration: none; font-size: 15px; }
+  .pill b { color: var(--text); } .pill:hover { border-color: var(--dim); }
+  .new { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 22px; }
+  .new figure { margin: 0; } .new img { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); }
+  .new figcaption { color: var(--dim); font-size: 15px; margin-top: 8px; }
+  .dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin: 0 0 14px; }
+  .dl a { display: block; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); text-decoration: none; }
+  .dl a:hover { border-color: var(--dim); } .dl small { display: block; color: var(--dim); font-size: 13px; }
+  footer { padding: 56px 0 40px; color: var(--dim); font-size: 15px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+  @media (max-width: 640px) { nav a:not(.gh) { display: none; } }

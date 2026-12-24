@@ -141,6 +141,10 @@ Colours you can set: `bg`, `ink`, `dim`, `panel`, `room`, `deck` (`a` and `b`), 
 
 **Stage screen.** Press **Stage screen** in the console, drag the new window to the projector and press `F` for full screen. It shows the song that is playing, the tempo and beat, visuals on the beat in the theme colours, and the prompt words of AI tracks as tiles that light up bar by bar. It runs in the same browser as the console, with no network and no AI tokens.
 
+- **Visuals** in Three.js fill the screen behind the words: lasers, a neon tunnel, a crystal core and an equaliser city, in the theme colours. They follow the song's beat and bands, build up over the 16 beats before a detected drop, and burst on it. Auto changes scene every 16 bars and on each drop.
+- `1` to `4` pick a visual, `0` is auto, `5` turns them off and `D` fires the drop. From the console, type `visuals lasers` (or `tunnel`, `core`, `city`, `auto`, `off`).
+- `[` and `]` shift the visuals 10 ms later or earlier, for a projector or speakers that lag. The setting is remembered.
+- The full-screen flash happens only on a drop, at most once every 4 seconds. It is off when the computer asks for reduced motion.
 - `C` turns a crowd camera on, in a frame of the theme colours. `H` hides the key hints.
 - Type `screen: Make some noise!` in the prompt box to put a message on the stage, and `screen: clear` to remove it.
 - Add `?until=13:00` to the stage address (or `until` in the theme) for a countdown. The last ten seconds fill the screen, then it shows the theme's welcome line.
@@ -157,6 +161,25 @@ The stage screen shows a QR code. Press **Crowd vote** in the console to open a 
 Phones get a separate page on port 4243 that can only read the vote, vote and send reactions. It cannot reach the decks, the library, the AI or the settings, and it takes no free text. Votes are anonymous and limited per phone and per network address, and reactions are rate limited.
 
 Venue Wi-Fi often stops phones from reaching a laptop. If phones can't open the page, put the laptop and audience on your own router or a phone hotspot.
+
+### Voting over the internet (Cloud Run)
+
+When phones can't reach your laptop, run the small voting service in this repo on Google Cloud. Phones and your laptop both connect out to it, so the firewall and venue Wi-Fi don't matter, and people can vote on mobile data.
+
+```bash
+export VIBEDJ_CROWD_KEY=$(openssl rand -hex 24)     # keep this: your laptop needs it too
+gcloud run deploy vibedj-crowd --source . --region asia-south1 --allow-unauthenticated \
+  --min-instances 1 --max-instances 1 --concurrency 1000 --cpu 1 --memory 256Mi \
+  --set-env-vars CROWD_KEY=$VIBEDJ_CROWD_KEY
+
+vibedj --crowd-cloud https://YOUR-SERVICE.run.app
+```
+
+- Save the address with `vibedj config set crowdCloud https://...`; then `vibedj --crowd` uses it. `--crowd-cloud off` goes back to Wi-Fi voting. If the service can't be reached at start, VibeDJ uses Wi-Fi voting by itself.
+- Keep `--max-instances 1`: the vote is held in memory, so a second copy would count separately. A restart loses only the vote that is open.
+- The service sees vote choices, emoji and your theme and logo. Your music, decks and AI keys stay on the laptop. Opening a vote or reading results needs the key.
+- Votes are one per browser. A whole hall can share one address, so the limit per address is high and a determined person could vote more than once.
+- After the event: `gcloud run services delete vibedj-crowd --region asia-south1`.
 
 ## AI tracks with Lyria
 
@@ -216,6 +239,6 @@ make test
 make release    # binaries for macOS, Linux and Windows in dist/ (versioned from the latest git tag)
 ```
 
-The console (`client/src`) is TypeScript in strict mode, type-checked with `tsc` and bundled with esbuild, then embedded in the Go binary. Run `cd client && npm run typecheck` after changing it. The MCP server is a small JSON-RPC layer written directly on the standard library, because the official Go MCP SDK needs Go 1.25.
+The pages in `client/` are a Next.js app in strict TypeScript: the console (`/app/`), stage (`/stage/`), vote page (`/crowd/`) and website (`/`). Next exports them as plain files, which the Go binary embeds, so running VibeDJ needs no Node. The 3D and audio code is in `client/engine`. Run `cd client && npm run typecheck && npm run build` after changing anything, and commit `web/`. The MCP server is a small JSON-RPC layer written directly on the standard library, because the official Go MCP SDK needs Go 1.25.
 
 If `go mod download` complains about checksums, run `rm go.sum && go mod tidy`.

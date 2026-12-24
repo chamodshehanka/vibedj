@@ -1,19 +1,28 @@
 {
   "name": "vibedj-console",
   "private": true,
-  "description": "Builds the browser console that the Go binary embeds. Only needed when you change the console.",
+  "description": "The VibeDJ pages: console, stage screen, vote page and website. Next.js, exported as plain files that the Go binary embeds.",
   "type": "module",
   "scripts": {
-    "build": "node build.mjs",
-    "typecheck": "tsc -p .",
-    "check": "tsc -p . && node build.mjs"
+    "dev": "node scripts/prepare.mjs && next dev",
+    "build": "node scripts/build.mjs",
+    "build:site": "node scripts/build.mjs site",
+    "typecheck": "node scripts/prepare.mjs && tsc -p ."
   },
   "devDependencies": {
     "@fontsource/saira-semi-condensed": "5.3.1",
+    "@types/node": "22.20.8",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
     "@types/three": "0.187.0",
     "esbuild": "0.28.2",
     "qrcode-generator": "2.0.4",
     "three": "0.187.0",
     "typescript": "7.1.2"
+  },
+  "dependencies": {
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   }
 }

@@ -18,8 +18,8 @@ jobs:
           node-version: 22
       - name: Type-check the console and check the embedded build is up to date
         run: |
-          cd client && npm ci && npx tsc -p . && node build.mjs && cd ..
-          git diff --stat --exit-code web/ || (echo "Run 'make client' and commit web/dist" && exit 1)
+          cd client && npm ci && npm run typecheck && npm run build && cd ..
+          test -z "$(git status --porcelain web/)" || (echo "Run 'make client' and commit web/dist" && exit 1)
       - name: VERSION is a semantic version with a changelog entry
         run: |
           v="$(tr -d '[:space:]' < VERSION)"

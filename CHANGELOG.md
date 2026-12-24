@@ -2,6 +2,13 @@
 
 VibeDJ uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. Before 1.0, a MINOR release can change settings or behaviour; PATCH releases only fix things.
 
+## Unreleased
+
+- Stage visuals in Three.js: lasers, neon tunnel, crystal core and equaliser city, in time with the beat, with a build-up and burst on every detected drop.
+- Voting over the internet: a small service for Cloud Run (`cmd/vibedj-crowd`) and `vibedj --crowd-cloud`.
+- The console, stage, vote page and website are now a Next.js app, still embedded in the one binary. The console moved to `/app/` and the stage to `/stage/`; the old addresses redirect.
+- Wi-Fi voting picks the Wi-Fi or Ethernet address for the QR code, not a VPN or virtual machine, and explains how to fix connections. With `--crowd-url`, more than 6 people can vote through a tunnel.
+
 ## 0.3.0 (2026-12-24)
 
 - Themes: built-in DevFest dark and DevFest light, plus custom theme files with your own logo and event text (`vibedj themes`, `vibedj config set theme <name>`).

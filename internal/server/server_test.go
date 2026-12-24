@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -48,8 +49,26 @@ func TestSafety(t *testing.T) {
 	if w := do(s, "GET", "/../../etc/passwd", "localhost:4242", "", false); w.Code == 200 {
 		t.Fatal("traversal")
 	}
-	if w := do(s, "GET", "/", "127.0.0.1:4242", "", false); w.Code != 200 || !strings.Contains(w.Body.String(), "<html") {
+	if w := do(s, "GET", "/app/", "127.0.0.1:4242", "", false); w.Code != 200 || !strings.Contains(w.Body.String(), "<html") {
 		t.Fatal("index", w.Code)
+	}
+}
+
+func TestPages(t *testing.T) {
+	s, _ := setup(t)
+	if w := do(s, "GET", "/?theme=devfest", "localhost:4242", "", false); w.Code != 302 || w.Header().Get("location") != "/app/?theme=devfest" {
+		t.Fatal(w.Code, w.Header())
+	}
+	page := do(s, "GET", "/app/", "localhost:4242", "", false).Body.String()
+	// Every script and style the page names must be embedded. Go leaves out _next unless told otherwise.
+	files := regexp.MustCompile(`/_next/static/[^"\\\\]+\.(?:js|css)`).FindAllString(page, -1)
+	if len(files) < 5 {
+		t.Fatal("found only", files)
+	}
+	for _, f := range files {
+		if w := do(s, "GET", f, "localhost:4242", "", false); w.Code != 200 || !strings.Contains(w.Header().Get("cache-control"), "immutable") && strings.Contains(f, "/chunks/") {
+			t.Error(f, w.Code, w.Header())
+		}
 	}
 }
 

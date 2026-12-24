@@ -29,6 +29,8 @@ type Config struct {
 	OpenAIBaseURL string `json:"openaiBaseUrl"`
 	Theme         string `json:"theme"`
 	Lyria         string `json:"lyria"`
+	// CrowdCloud is the address of your voting service on Cloud Run. Its key comes from VIBEDJ_CROWD_KEY.
+	CrowdCloud string `json:"crowdCloud"`
 }
 
 // ThemeName is the shape of a theme name: a built-in one, or a file in the themes folder.
@@ -38,7 +40,7 @@ var ThemeName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 func ThemesDir() string { return filepath.Join(Dir(), "themes") }
 
 // Keys lists the settings "vibedj config set" accepts.
-var Keys = []string{"music", "port", "open", "provider", "models.claude", "models.gemini", "models.openai", "models.ollama", "ollamaUrl", "openaiBaseUrl", "theme", "lyria"}
+var Keys = []string{"music", "port", "open", "provider", "models.claude", "models.gemini", "models.openai", "models.ollama", "ollamaUrl", "openaiBaseUrl", "theme", "lyria", "crowdCloud"}
 
 func Defaults() Config {
 	home, _ := os.UserHomeDir()
@@ -128,6 +130,11 @@ func Set(key, value string) (string, error) {
 			return "", errors.New("a theme name uses lower-case letters, digits and dashes, like devfest")
 		}
 		c.Theme = value
+	case "crowdCloud":
+		if value != "" && !strings.HasPrefix(value, "https://") && !strings.HasPrefix(value, "http://127.0.0.1") && !strings.HasPrefix(value, "http://localhost") {
+			return "", errors.New("give the https:// address of your voting service, or an empty value to turn it off")
+		}
+		c.CrowdCloud = strings.TrimRight(value, "/")
 	case "lyria":
 		if !ThemeName.MatchString(value) && !strings.Contains(value, ".") {
 			return "", errors.New("give a Lyria model name, like lyria-3.5")
