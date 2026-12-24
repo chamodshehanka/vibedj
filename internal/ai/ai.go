@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -209,12 +210,23 @@ func Call(ctx context.Context, c config.Config, id, apiKey, model, system, user 
 				} `json:"content"`
 			} `json:"candidates"`
 		}
-		err := post(ctx, GeminiURL+url.PathEscape(model)+":generateContent", map[string]string{"x-goog-api-key": apiKey},
-			map[string]any{
-				"systemInstruction": map[string]any{"parts": []map[string]string{{"text": system}}},
-				"contents":          []map[string]any{{"role": "user", "parts": []map[string]string{{"text": user}}}},
-				"generationConfig":  map[string]any{"responseMimeType": "application/json", "maxOutputTokens": 2000},
-			}, &out)
+		// A plan is a small job and the DJ is waiting, so ask for little thinking: some models think at length by default.
+		// Thinking counts towards the output limit, so leave room for it.
+		gen := map[string]any{"responseMimeType": "application/json", "maxOutputTokens": 8192, "thinkingConfig": map[string]string{"thinkingLevel": "LOW"}}
+		send := func() error {
+			return post(ctx, GeminiURL+url.PathEscape(model)+":generateContent", map[string]string{"x-goog-api-key": apiKey},
+				map[string]any{
+					"systemInstruction": map[string]any{"parts": []map[string]string{{"text": system}}},
+					"contents":          []map[string]any{{"role": "user", "parts": []map[string]string{{"text": user}}}},
+					"generationConfig":  gen,
+				}, &out)
+		}
+		err := send()
+		var ae *Error
+		if errors.As(err, &ae) && ae.Status == 400 && strings.Contains(strings.ToLower(ae.Msg), "thinking") {
+			delete(gen, "thinkingConfig") // an older model that has no thinking levels
+			err = send()
+		}
 		var b strings.Builder
 		if len(out.Candidates) > 0 {
 			for _, p := range out.Candidates[0].Content.Parts {
@@ -265,6 +277,10 @@ func post(ctx context.Context, u string, headers map[string]string, body, out an
 	}
 	res, err := client.Do(req)
 	if err != nil {
+		var ne net.Error
+		if errors.As(err, &ne) && ne.Timeout() {
+			return &Error{504, fmt.Sprintf("The AI took longer than %.0f seconds, so nothing was changed. Try again, or pick a faster model.", client.Timeout.Seconds())}
+		}
 		return &Error{502, "Could not reach the AI provider: " + err.Error()}
 	}
 	defer res.Body.Close()

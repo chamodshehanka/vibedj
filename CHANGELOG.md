@@ -2,6 +2,11 @@
 
 VibeDJ uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. Before 1.0, a MINOR release can change settings or behaviour; PATCH releases only fix things.
 
+## Unreleased
+
+- Gemini plans moves faster: VibeDJ now asks it for little thinking and leaves room for a full answer. Before, newer Gemini models could run past the 45 second limit.
+- When an AI takes too long, the message says so in plain words.
+
 ## 0.5.0 (2026-12-25)
 
 - A live terminal screen built with [Charm](https://charm.land): both decks, song search, prompts, crowd votes, a QR code for phones and a theme picker. Use `--plain` for simple text.

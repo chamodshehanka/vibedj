@@ -291,7 +291,7 @@ async function ask(text: string) {
     const e = err as ApiError | undefined;
     say(e && e.code === 'not_granted' ? who + ' needs your permission to plan moves. Send it again and allow it.'
       : e && (e.code === 'rate_limited' || e.status === 429) ? who + ' is at its limit for now. Try again soon, or use Auto mix.'
-      : e && e.status === 503 ? e.message
+      : e && (e.status === 503 || e.status === 504) ? e.message
       : who + ' could not plan that one. ' + (e && e.status ? 'The provider said: ' + String(e.message).slice(0, 140) : 'Try saying it another way.'));
   } finally { if (ac === asking) { asking = null; $('send').textContent = 'Send'; } }
 }

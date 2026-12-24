@@ -3,11 +3,13 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chamodshehanka/vibedj/internal/config"
 )
@@ -85,5 +87,49 @@ func TestPromptTrims(t *testing.T) {
 	p := Prompt(Request{Request: strings.Repeat("a", 900)})
 	if strings.Count(p, "a") > 520 || !strings.Contains(p, "Console state now: {}") {
 		t.Fatal(p)
+	}
+}
+
+// Gemini is asked to think little, and a model without thinking levels still gets an answer.
+func TestGeminiThinking(t *testing.T) {
+	var got []string
+	old := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got = append(got, string(b))
+		if old && strings.Contains(string(b), "thinkingLevel") {
+			w.WriteHeader(400)
+			_, _ = w.Write([]byte(`{"error":{"message":"Thinking level is not supported for this model."}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"candidates":[{"content":{"parts":[{"text":"{\"steps\":[]}"}]}}]}`))
+	}))
+	defer srv.Close()
+	was := GeminiURL
+	GeminiURL = srv.URL + "/"
+	defer func() { GeminiURL = was }()
+	out, err := Call(context.Background(), config.Defaults(), "gemini", "k", "m", "s", "u")
+	if err != nil || out != `{"steps":[]}` || len(got) != 1 || !strings.Contains(got[0], `"thinkingConfig":{"thinkingLevel":"LOW"}`) {
+		t.Fatal(out, err, got)
+	}
+	got, old = nil, true
+	out, err = Call(context.Background(), config.Defaults(), "gemini", "k", "m", "s", "u")
+	if err != nil || out != `{"steps":[]}` || len(got) != 2 || strings.Contains(got[1], "thinking") {
+		t.Fatal(out, err, got)
+	}
+}
+
+func TestTimeoutIsExplained(t *testing.T) {
+	stop := make(chan bool)
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-stop }))
+	defer srv.Close()
+	defer close(stop)
+	wasURL, wasT := GeminiURL, client.Timeout
+	GeminiURL, client.Timeout = srv.URL+"/", 100*time.Millisecond
+	defer func() { GeminiURL, client.Timeout = wasURL, wasT }()
+	_, err := Call(context.Background(), config.Defaults(), "gemini", "k", "m", "s", "u")
+	var e *Error
+	if !errors.As(err, &e) || e.Status != 504 || strings.Contains(e.Msg, "http") {
+		t.Fatal(err)
 	}
 }
