@@ -9,6 +9,7 @@ VibeDJ uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. Before
 - Crowd voting (`vibedj --crowd`): the audience scans a QR code, votes for the next vibe and sends emoji reactions. The winning vibe becomes one AI move.
 - `vibedj generate`: make instrumental tracks with Google Lyria before a set, with their prompts shown on the stage.
 - `vibedj version --check` and `vibedj update`.
+- Automatic releases: change `VERSION` and push, or run the Release workflow and pick patch, minor or major.
 - The console is now TypeScript (strict).
 
 ## 0.2.0 (2026-12-22)

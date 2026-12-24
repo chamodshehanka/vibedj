@@ -1,5 +1,6 @@
 # Releases, three ways:
 #   1. Change VERSION (and add a CHANGELOG.md entry), push to main: tags v<VERSION> and publishes it.
+#      Editing CHANGELOG.md for a version that is already out updates that release's notes.
 #   2. Actions > Release > Run workflow, pick patch, minor or major: bumps VERSION, commits it, then releases.
 #   3. Push a v* tag yourself.
 # Builds macOS, Linux and Windows binaries with GoReleaser. The release notes are that version's CHANGELOG.md section.
@@ -8,7 +9,7 @@ name: Release
 on:
   push:
     branches: [main]
-    paths: [VERSION]
+    paths: [VERSION, CHANGELOG.md]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
@@ -80,7 +81,6 @@ jobs:
           git push origin "v${{ steps.v.outputs.version }}"
 
       - name: Release notes from CHANGELOG.md
-        if: steps.v.outputs.exists == 'false'
         shell: bash
         run: |
           v="${{ steps.v.outputs.version }}"
@@ -94,6 +94,12 @@ jobs:
           fi
           printf '\n---\nUpdate an existing install with `vibedj update`, or `go install github.com/chamodshehanka/vibedj/cmd/vibedj@v%s`.\n' "$v" >> "$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/notes.md"
+
+      - name: Refresh the notes of a release that is already out
+        if: steps.v.outputs.exists == 'true' && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "v${{ steps.v.outputs.version }}" --notes-file "$RUNNER_TEMP/notes.md"
 
       - uses: actions/setup-go@v6
         if: steps.v.outputs.exists == 'false'
