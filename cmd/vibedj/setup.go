@@ -26,7 +26,7 @@ func setup() int {
 	if st, err := os.Stat(music); err != nil || !st.IsDir() {
 		music = "" // the default folder isn't there, so start empty
 	}
-	providers := []huh.Option[string]{huh.NewOption("Automatic: the first one that is ready", "auto")}
+	providers := []huh.Option[config.ProviderID]{huh.NewOption("Automatic: the first one that is ready", config.ProviderAuto)}
 	for _, p := range ai.Available(c).Providers {
 		l := p.Label + ": ready"
 		if !p.Ready {
@@ -51,7 +51,7 @@ func setup() int {
 			}),
 		),
 		huh.NewGroup(
-			huh.NewSelect[string]().Title("Which AI plans your moves?").Description("Keys are read from your environment and never saved. You can DJ without AI.").Options(providers...).Value(&provider),
+			huh.NewSelect[config.ProviderID]().Title("Which AI plans your moves?").Description("Keys are read from your environment and never saved. You can DJ without AI.").Options(providers...).Value(&provider),
 			huh.NewSelect[string]().Title("Which theme?").Options(looks...).Value(&look),
 		),
 		huh.NewGroup(
@@ -72,7 +72,7 @@ func setup() int {
 		tui.Note("Nothing was changed.")
 		return 1
 	}
-	for _, kv := range [][2]string{{"music", strings.TrimSpace(music)}, {"provider", provider}, {"theme", look}, {"open", strconv.FormatBool(open)}, {"crowdCloud", cloud}} {
+	for _, kv := range [][2]string{{"music", strings.TrimSpace(music)}, {"provider", string(provider)}, {"theme", look}, {"open", strconv.FormatBool(open)}, {"crowdCloud", cloud}} {
 		if _, err := config.Set(kv[0], kv[1]); err != nil {
 			tui.Fail("%s: %v", kv[0], err)
 			return 1
@@ -87,9 +87,10 @@ func showConfig() {
 	c := config.Load()
 	rows := []tui.Row{
 		{Name: "music", Value: c.Music}, {Name: "port", Value: strconv.Itoa(c.Port)}, {Name: "open", Value: strconv.FormatBool(c.Open)},
-		{Name: "theme", Value: c.Theme}, {Name: "provider", Value: c.Provider},
+		{Name: "theme", Value: c.Theme}, {Name: "provider", Value: string(c.Provider)},
 		{Name: "models.claude", Value: c.Models.Claude}, {Name: "models.gemini", Value: c.Models.Gemini},
 		{Name: "models.openai", Value: c.Models.OpenAI}, {Name: "models.ollama", Value: c.Models.Ollama},
+		{Name: "models.claudecode", Value: c.Models.ClaudeCode},
 		{Name: "ollamaUrl", Value: c.OllamaURL}, {Name: "openaiBaseUrl", Value: c.OpenAIBaseURL},
 		{Name: "lyria", Value: c.Lyria}, {Name: "crowdCloud", Value: c.CrowdCloud},
 	}

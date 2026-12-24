@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -131,5 +132,64 @@ func TestTimeoutIsExplained(t *testing.T) {
 	var e *Error
 	if !errors.As(err, &e) || e.Status != 504 || strings.Contains(e.Msg, "http") {
 		t.Fatal(err)
+	}
+}
+
+func TestClaudeCode(t *testing.T) {
+	dir := t.TempDir()
+	bin := dir + "/claude"
+	// The fake CLI notes its arguments, its stdin and whether ANTHROPIC_API_KEY reached it, then replies with a plan.
+	script := "#!/bin/sh\necho \"$*\" > \"$0.args\"\ncat > \"$0.in\"\necho \"${ANTHROPIC_API_KEY:-none}\" > \"$0.key\"\necho 'Here you go: {\"say\":\"ok\",\"steps\":[]}'\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := ClaudeBin
+	ClaudeBin = bin
+	t.Cleanup(func() { ClaudeBin = old })
+	t.Setenv("ANTHROPIC_API_KEY", "should-not-pass")
+
+	c := config.Defaults()
+	c.Provider = config.ProviderClaudeCode
+	info := Available(c)
+	if info.Current == nil || *info.Current != config.ProviderClaudeCode {
+		t.Fatalf("claudecode not current: %+v", info)
+	}
+	res, err := Plan(context.Background(), c, Request{Provider: config.ProviderClaudeCode, Request: "drop it"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(ext string) string { b, _ := os.ReadFile(bin + ext); return strings.TrimSpace(string(b)) }
+	if k := read(".key"); k != "none" {
+		t.Errorf("ANTHROPIC_API_KEY reached Claude Code: %q", k)
+	}
+	args := read(".args")
+	for _, want := range []string{"-p", "--model haiku", "--no-session-persistence", "--strict-mcp-config", "You are the hands of a DJ"} {
+		if !strings.Contains(args, want) {
+			t.Errorf("args miss %q", want)
+		}
+	}
+	if !strings.Contains(read(".in"), "drop it") || res.Model != "haiku" || !strings.Contains(string(res.Plan), `"say":"ok"`) {
+		t.Errorf("bad call: %s %+v", read(".in"), res)
+	}
+
+	ClaudeBin = dir + "/missing"
+	for _, p := range Available(c).Providers {
+		if p.ID == config.ProviderClaudeCode && p.Ready {
+			t.Error("claudecode ready without the CLI")
+		}
+	}
+}
+
+func TestClaudeCodeNotDefault(t *testing.T) {
+	old := ClaudeBin
+	ClaudeBin = "/bin/sh" // any command that exists
+	t.Cleanup(func() { ClaudeBin = old })
+	for _, k := range []string{"ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY"} {
+		t.Setenv(k, "")
+	}
+	c := config.Defaults()
+	c.OllamaURL = "http://127.0.0.1:1"
+	if cur := Available(c).Current; cur != nil {
+		t.Errorf("auto picked %q; Claude Code must be chosen on purpose", *cur)
 	}
 }

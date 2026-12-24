@@ -1,4 +1,4 @@
-// Package ai turns a DJ's request into a timed plan, using Claude, Gemini, OpenAI (or any OpenAI-compatible service) or Ollama.
+// Package ai turns a DJ's request into a timed plan, using Claude, Gemini, OpenAI (or any OpenAI-compatible service), Ollama or the Claude Code CLI.
 package ai
 
 import (
@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"time"
@@ -25,19 +26,21 @@ var (
 	AnthropicURL = "https://api.anthropic.com/v1/messages"
 	GeminiURL    = "https://generativelanguage.googleapis.com/v1beta/models/"
 	client       = &http.Client{Timeout: 45 * time.Second}
+	// ClaudeBin is the Claude Code CLI the claudecode provider runs.
+	ClaudeBin = "claude"
 )
 
 type Provider struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	Model string `json:"model"`
-	Ready bool   `json:"ready"`
-	Needs string `json:"needs"`
+	ID    config.ProviderID `json:"id"`
+	Label string            `json:"label"`
+	Model string            `json:"model"`
+	Ready bool              `json:"ready"`
+	Needs string            `json:"needs"`
 }
 
 type Info struct {
-	Providers []Provider `json:"providers"`
-	Current   *string    `json:"current"`
+	Providers []Provider         `json:"providers"`
+	Current   *config.ProviderID `json:"current"`
 }
 
 // Error carries an HTTP status for the console to show.
@@ -48,9 +51,21 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Msg }
 
-var envKeys = map[string][]string{"claude": {"ANTHROPIC_API_KEY"}, "gemini": {"GEMINI_API_KEY", "GOOGLE_API_KEY"}, "openai": {"OPENAI_API_KEY"}}
+var envKeys = map[config.ProviderID][]string{
+	config.ProviderClaude: {"ANTHROPIC_API_KEY"},
+	config.ProviderGemini: {"GEMINI_API_KEY", "GOOGLE_API_KEY"},
+	config.ProviderOpenAI: {"OPENAI_API_KEY"},
+}
 
-func key(id string) string {
+var labels = map[config.ProviderID]string{
+	config.ProviderClaude:     "Claude",
+	config.ProviderGemini:     "Gemini",
+	config.ProviderOpenAI:     "OpenAI",
+	config.ProviderOllama:     "Ollama (local)",
+	config.ProviderClaudeCode: "Claude Code",
+}
+
+func key(id config.ProviderID) string {
 	for _, n := range envKeys[id] {
 		if v := os.Getenv(n); v != "" {
 			return v
@@ -59,14 +74,16 @@ func key(id string) string {
 	return ""
 }
 
-func model(c config.Config, id string) string {
+func model(c config.Config, id config.ProviderID) string {
 	switch id {
-	case "claude":
+	case config.ProviderClaude:
 		return c.Models.Claude
-	case "gemini":
+	case config.ProviderGemini:
 		return c.Models.Gemini
-	case "openai":
+	case config.ProviderOpenAI:
 		return c.Models.OpenAI
+	case config.ProviderClaudeCode:
+		return c.Models.ClaudeCode
 	}
 	return c.Models.Ollama
 }
@@ -98,19 +115,26 @@ func ollamaUp(c config.Config) bool {
 
 // Available lists every provider, whether it is set up, and which one is used by default.
 func Available(c config.Config) Info {
-	labels := [][2]string{{"claude", "Claude"}, {"gemini", "Gemini"}, {"openai", "OpenAI"}, {"ollama", "Ollama (local)"}}
 	var info Info
-	for _, l := range labels {
-		p := Provider{ID: l[0], Label: l[1], Model: model(c, l[0])}
-		if l[0] == "ollama" {
+	for _, id := range config.Providers {
+		p := Provider{ID: id, Label: labels[id], Model: model(c, id)}
+		switch id {
+		case config.ProviderOllama:
 			p.Ready, p.Needs = ollamaUp(c), "Ollama running on this computer"
-		} else {
-			p.Ready, p.Needs = key(l[0]) != "", strings.Join(envKeys[l[0]], " or ")
+		case config.ProviderClaudeCode:
+			_, err := exec.LookPath(ClaudeBin)
+			p.Ready, p.Needs = err == nil, "Claude Code installed and signed in (the claude command)"
+		default:
+			p.Ready, p.Needs = key(id) != "", strings.Join(envKeys[id], " or ")
 		}
 		info.Providers = append(info.Providers, p)
 	}
+	// Claude Code is used only when chosen, never as a silent default or fallback.
+	usable := func(p Provider) bool {
+		return p.Ready && (p.ID != config.ProviderClaudeCode || c.Provider == config.ProviderClaudeCode)
+	}
 	for _, p := range info.Providers {
-		if p.Ready && (c.Provider == "auto" || c.Provider == p.ID) {
+		if usable(p) && (c.Provider == config.ProviderAuto || c.Provider == p.ID) {
 			id := p.ID
 			info.Current = &id
 			break
@@ -118,7 +142,7 @@ func Available(c config.Config) Info {
 	}
 	if info.Current == nil {
 		for _, p := range info.Providers {
-			if p.Ready {
+			if usable(p) {
 				id := p.ID
 				info.Current = &id
 				break
@@ -130,16 +154,16 @@ func Available(c config.Config) Info {
 
 // Request is what the console sends: the deck state, the DJ's words and the last few requests.
 type Request struct {
-	Provider string          `json:"provider"`
-	State    json.RawMessage `json:"state"`
-	Request  string          `json:"request"`
-	Past     json.RawMessage `json:"past"`
+	Provider config.ProviderID `json:"provider"`
+	State    json.RawMessage   `json:"state"`
+	Request  string            `json:"request"`
+	Past     json.RawMessage   `json:"past"`
 }
 
 type Result struct {
-	Provider string          `json:"provider"`
-	Model    string          `json:"model"`
-	Plan     json.RawMessage `json:"plan"`
+	Provider config.ProviderID `json:"provider"`
+	Model    string            `json:"model"`
+	Plan     json.RawMessage   `json:"plan"`
 }
 
 // Prompt builds the user message. The rules go in the system prompt.
@@ -162,7 +186,7 @@ func Prompt(r Request) string {
 // Plan asks the chosen (or default) provider for a plan.
 func Plan(ctx context.Context, c config.Config, r Request) (*Result, error) {
 	info := Available(c)
-	id := ""
+	var id config.ProviderID
 	for _, p := range info.Providers {
 		if p.ID == r.Provider && p.Ready {
 			id = p.ID
@@ -187,9 +211,9 @@ func Plan(ctx context.Context, c config.Config, r Request) (*Result, error) {
 }
 
 // Call sends one prompt to one provider and returns the model's text.
-func Call(ctx context.Context, c config.Config, id, apiKey, model, system, user string) (string, error) {
+func Call(ctx context.Context, c config.Config, id config.ProviderID, apiKey, model, system, user string) (string, error) {
 	switch id {
-	case "claude":
+	case config.ProviderClaude:
 		var out struct {
 			Content []struct{ Type, Text string } `json:"content"`
 		}
@@ -202,7 +226,7 @@ func Call(ctx context.Context, c config.Config, id, apiKey, model, system, user 
 			}
 		}
 		return b.String(), err
-	case "gemini":
+	case config.ProviderGemini:
 		var out struct {
 			Candidates []struct {
 				Content struct {
@@ -234,7 +258,7 @@ func Call(ctx context.Context, c config.Config, id, apiKey, model, system, user 
 			}
 		}
 		return b.String(), err
-	case "openai":
+	case config.ProviderOpenAI:
 		base := os.Getenv("OPENAI_BASE_URL")
 		if base == "" {
 			base = c.OpenAIBaseURL
@@ -254,15 +278,49 @@ func Call(ctx context.Context, c config.Config, id, apiKey, model, system, user 
 			return out.Choices[0].Message.Content, err
 		}
 		return "", err
-	case "ollama":
+	case config.ProviderOllama:
 		var out struct {
 			Message struct{ Content string } `json:"message"`
 		}
 		err := post(ctx, strings.TrimRight(c.OllamaURL, "/")+"/api/chat", nil,
 			map[string]any{"model": model, "stream": false, "format": "json", "messages": []map[string]string{{"role": "system", "content": system}, {"role": "user", "content": user}}}, &out)
 		return out.Message.Content, err
+	case config.ProviderClaudeCode:
+		return claudeCode(ctx, model, system, user)
 	}
 	return "", fmt.Errorf("unknown provider %q", id)
+}
+
+// claudeCode runs one headless Claude Code turn with no tools, so it bills the DJ's Claude subscription instead of an API key.
+func claudeCode(ctx context.Context, model, system, user string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	args := []string{"-p", "--system-prompt", system, "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--output-format", "text"}
+	if model != "" {
+		args = append(args, "--model", model)
+	}
+	cmd := exec.CommandContext(ctx, ClaudeBin, args...)
+	cmd.Dir = os.TempDir() // no project files or CLAUDE.md from wherever vibedj was started
+	cmd.Stdin = strings.NewReader(user)
+	// Without ANTHROPIC_API_KEY, Claude Code uses the signed-in subscription.
+	for _, e := range os.Environ() {
+		if !strings.HasPrefix(e, "ANTHROPIC_API_KEY=") {
+			cmd.Env = append(cmd.Env, e)
+		}
+	}
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(errb.String() + " " + out.String())
+		if len(msg) > 300 {
+			msg = msg[:300]
+		}
+		if ctx.Err() == context.DeadlineExceeded {
+			return "", &Error{504, "Claude Code took longer than 90 seconds, so nothing was changed. Try again, or pick a faster model."}
+		}
+		return "", &Error{502, "Claude Code: " + strings.TrimSpace(err.Error()+" "+msg)}
+	}
+	return out.String(), nil
 }
 
 func post(ctx context.Context, u string, headers map[string]string, body, out any) error {

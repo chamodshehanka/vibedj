@@ -55,6 +55,7 @@ AI providers (keys are read from the environment, never saved):
   ANTHROPIC_API_KEY   Claude        GEMINI_API_KEY   Gemini
   OPENAI_API_KEY      OpenAI, or any OpenAI-compatible service with OPENAI_BASE_URL
   Ollama              runs locally, no key needed
+  Claude Code         uses your signed-in claude CLI, no key needed (provider claudecode)
 `
 
 func main() {

@@ -8,27 +8,50 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
+
+// ProviderID names an AI provider. It is stored as a plain string in config.json and the console's API.
+type ProviderID string
+
+const (
+	ProviderAuto       ProviderID = "auto" // the first provider that is ready
+	ProviderClaude     ProviderID = "claude"
+	ProviderGemini     ProviderID = "gemini"
+	ProviderOpenAI     ProviderID = "openai"
+	ProviderOllama     ProviderID = "ollama"
+	ProviderClaudeCode ProviderID = "claudecode"
+)
+
+// Providers lists every real provider, in the order "auto" tries them.
+var Providers = []ProviderID{ProviderClaude, ProviderGemini, ProviderOpenAI, ProviderOllama, ProviderClaudeCode}
+
+// Valid reports whether p is "auto" or a known provider.
+func (p ProviderID) Valid() bool {
+	return p == ProviderAuto || slices.Contains(Providers, p)
+}
 
 type Models struct {
 	Claude string `json:"claude"`
 	Gemini string `json:"gemini"`
 	OpenAI string `json:"openai"`
 	Ollama string `json:"ollama"`
+	// ClaudeCode is the model for the claudecode provider, which runs the signed-in Claude Code CLI.
+	ClaudeCode string `json:"claudecode"`
 }
 
 type Config struct {
-	Music         string `json:"music"`
-	Port          int    `json:"port"`
-	Open          bool   `json:"open"`
-	Provider      string `json:"provider"`
-	Models        Models `json:"models"`
-	OllamaURL     string `json:"ollamaUrl"`
-	OpenAIBaseURL string `json:"openaiBaseUrl"`
-	Theme         string `json:"theme"`
-	Lyria         string `json:"lyria"`
+	Music         string     `json:"music"`
+	Port          int        `json:"port"`
+	Open          bool       `json:"open"`
+	Provider      ProviderID `json:"provider"`
+	Models        Models     `json:"models"`
+	OllamaURL     string     `json:"ollamaUrl"`
+	OpenAIBaseURL string     `json:"openaiBaseUrl"`
+	Theme         string     `json:"theme"`
+	Lyria         string     `json:"lyria"`
 	// CrowdCloud is the address of your voting service on Cloud Run. Its key comes from VIBEDJ_CROWD_KEY.
 	CrowdCloud string `json:"crowdCloud"`
 }
@@ -40,13 +63,13 @@ var ThemeName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 func ThemesDir() string { return filepath.Join(Dir(), "themes") }
 
 // Keys lists the settings "vibedj config set" accepts.
-var Keys = []string{"music", "port", "open", "provider", "models.claude", "models.gemini", "models.openai", "models.ollama", "ollamaUrl", "openaiBaseUrl", "theme", "lyria", "crowdCloud"}
+var Keys = []string{"music", "port", "open", "provider", "models.claude", "models.gemini", "models.openai", "models.ollama", "models.claudecode", "ollamaUrl", "openaiBaseUrl", "theme", "lyria", "crowdCloud"}
 
 func Defaults() Config {
 	home, _ := os.UserHomeDir()
 	return Config{
-		Music: filepath.Join(home, "Music"), Port: 4242, Open: true, Provider: "auto",
-		Models:    Models{Claude: "claude-haiku-5-5", Gemini: "gemini-flash-latest", OpenAI: "gpt-5-mini", Ollama: "llama3.2"},
+		Music: filepath.Join(home, "Music"), Port: 4242, Open: true, Provider: ProviderAuto,
+		Models:    Models{Claude: "claude-haiku-5-5", Gemini: "gemini-flash-latest", OpenAI: "gpt-5-mini", Ollama: "llama3.2", ClaudeCode: "haiku"},
 		OllamaURL: "http://127.0.0.1:11434", OpenAIBaseURL: "https://api.openai.com/v1",
 		Theme: "classic", Lyria: "lyria-3.5",
 	}
@@ -107,12 +130,10 @@ func Set(key, value string) (string, error) {
 		c.Open = !(strings.EqualFold(value, "false") || value == "0" || strings.EqualFold(value, "no") || strings.EqualFold(value, "off"))
 		value = strconv.FormatBool(c.Open)
 	case "provider":
-		switch value {
-		case "auto", "claude", "gemini", "openai", "ollama":
-			c.Provider = value
-		default:
-			return "", errors.New("provider must be auto, claude, gemini, openai or ollama")
+		if !ProviderID(value).Valid() {
+			return "", errors.New("provider must be auto, claude, gemini, openai, ollama or claudecode")
 		}
+		c.Provider = ProviderID(value)
 	case "models.claude":
 		c.Models.Claude = value
 	case "models.gemini":
@@ -121,6 +142,8 @@ func Set(key, value string) (string, error) {
 		c.Models.OpenAI = value
 	case "models.ollama":
 		c.Models.Ollama = value
+	case "models.claudecode":
+		c.Models.ClaudeCode = value
 	case "ollamaUrl":
 		c.OllamaURL = value
 	case "openaiBaseUrl":
