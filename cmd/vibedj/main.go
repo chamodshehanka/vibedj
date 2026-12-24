@@ -28,12 +28,14 @@ const help = `VibeDJ: a 3D DJ console for your music folder, with AI vibe prompt
 
 Usage
   vibedj [--music <folder>] [--port <n>] [--no-open]   Start the console
+  vibedj --crowd [--crowd-port 4243] [--crowd-url URL] Also let the audience vote and react from their phones
   vibedj mcp                                          MCP server for Claude Code, Antigravity, Cursor...
   vibedj config                                       Show settings
   vibedj config set <key> <value>                     Change a setting (saved)
   vibedj generate [options] "<prompt>"                Make an AI track with Lyria into your music folder
   vibedj themes                                       List themes; pick one with: vibedj config set theme devfest
-  vibedj version
+  vibedj version [--check]                            Show the version, or check for a newer one
+  vibedj update                                       Update to the latest release
 
 Examples
   vibedj --music ~/Music/DJ
@@ -51,7 +53,7 @@ AI providers (keys are read from the environment, never saved):
 func main() {
 	log.SetFlags(0)
 	log.SetOutput(os.Stderr) // stdout stays clean for MCP.
-	mcpserver.Version = version
+	mcpserver.Version = currentVersion()
 
 	args := os.Args[1:]
 	cmd := ""
@@ -63,8 +65,13 @@ func main() {
 		fmt.Print(help)
 		return
 	case "version":
-		fmt.Println(version)
+		if len(args) > 0 && (args[0] == "--check" || args[0] == "-c") {
+			os.Exit(checkVersion())
+		}
+		fmt.Println(currentVersion())
 		return
+	case "update", "upgrade":
+		os.Exit(update(args))
 	case "config":
 		if len(args) >= 2 && args[0] == "set" {
 			v, err := config.Set(args[1], strings.Join(args[2:], " "))
@@ -106,10 +113,13 @@ func main() {
 	port := fs.Int("port", 0, "port")
 	fs.IntVar(port, "p", 0, "port")
 	noOpen := fs.Bool("no-open", false, "don't open the browser")
+	crowdOn := fs.Bool("crowd", false, "let phones on this network vote and react")
+	crowdPort := fs.Int("crowd-port", 4243, "port for the phone vote page")
+	crowdURL := fs.String("crowd-url", "", "address phones should open, if not this computer's own")
 	showVersion := fs.Bool("version", false, "print the version")
 	_ = fs.Parse(args)
 	if *showVersion {
-		fmt.Println(version)
+		fmt.Println(currentVersion())
 		return
 	}
 	if *music != "" {
@@ -130,7 +140,7 @@ func main() {
 	if cmd == "mcp" {
 		// Start the console too, unless it already runs in another terminal.
 		if !running {
-			if _, err := start(cfg); err != nil {
+			if _, _, err := start(cfg); err != nil {
 				log.Printf("Could not start the console: %v", err)
 			} else {
 				log.Printf("VibeDJ console: %s", base)
@@ -152,7 +162,21 @@ func main() {
 		}
 		return
 	}
-	lib, err := start(cfg)
+	lib, srv, err := start(cfg)
+	if err == nil && *crowdOn {
+		urls := server.LANURLs(*crowdPort)
+		if *crowdURL != "" {
+			urls = append([]string{*crowdURL}, urls...)
+		}
+		srv.EnableCrowd(urls)
+		if _, cerr := srv.StartCrowd(*crowdPort); cerr != nil {
+			log.Printf("Phone voting could not start on port %d: %v", *crowdPort, cerr)
+		} else if len(urls) == 0 {
+			log.Printf("Phone voting is on, but this computer has no network address phones can reach. Join the venue Wi-Fi or a hotspot.")
+		} else {
+			log.Printf("Phone voting: phones on this network open %s (the stage screen shows a QR code)", urls[0])
+		}
+	}
 	if err != nil {
 		if strings.Contains(err.Error(), "address already in use") {
 			log.Fatalf("Port %d is busy. Try: vibedj --port %d", cfg.Port, cfg.Port+1)
@@ -177,13 +201,14 @@ func main() {
 	<-stop
 }
 
-func start(cfg config.Config) (*library.Library, error) {
+func start(cfg config.Config) (*library.Library, *server.Server, error) {
 	lib := library.New(cfg.Music, config.Dir())
 	lib.Scan()
-	if _, err := server.New(cfg, lib).Start(); err != nil {
-		return nil, err
+	srv := server.New(cfg, lib)
+	if _, err := srv.Start(); err != nil {
+		return nil, nil, err
 	}
-	return lib, nil
+	return lib, srv, nil
 }
 
 func openBrowser(url string) {

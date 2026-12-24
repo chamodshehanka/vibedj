@@ -20,6 +20,7 @@ import (
 
 	"github.com/chamodshehanka/vibedj/internal/ai"
 	"github.com/chamodshehanka/vibedj/internal/config"
+	"github.com/chamodshehanka/vibedj/internal/crowd"
 	"github.com/chamodshehanka/vibedj/internal/library"
 	"github.com/chamodshehanka/vibedj/internal/theme"
 	"github.com/chamodshehanka/vibedj/web"
@@ -37,6 +38,10 @@ type Server struct {
 	seq     int64
 	state   json.RawMessage
 	stateAt time.Time
+
+	// Crowd is set when phone voting is on. CrowdURLs are the addresses phones can use.
+	Crowd     *crowd.Hub
+	CrowdURLs []string
 }
 
 type ack struct {
@@ -99,15 +104,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Path
 	switch {
 	case p == "/theme.js":
-		// The chosen theme, read by the console and stage pages before they draw anything.
-		s.mu.Lock()
-		id := s.Cfg.Theme
-		s.mu.Unlock()
-		b, _ := json.Marshal(theme.Load(id)) // json.Marshal escapes <, > and &, so this is safe inside a script.
-		w.Header().Set("content-type", "text/javascript; charset=utf-8")
-		w.Header().Set("cache-control", "no-store")
-		w.Header().Set("x-content-type-options", "nosniff")
-		_, _ = w.Write([]byte("window.__vibedjTheme=" + string(b) + ";\n"))
+		s.themeJS(w)
 	case p == "/api/themes":
 		writeJSON(w, 200, theme.List())
 	case p == "/api/theme" && r.Method == http.MethodPost:
@@ -127,25 +124,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	case p == "/api/theme/logo":
-		s.mu.Lock()
-		id := s.Cfg.Theme
-		s.mu.Unlock()
-		path, ok := theme.Logo(id)
-		if !ok {
-			fail(w, 404, "This theme has no logo")
-			return
-		}
-		f, err := os.Open(path)
-		if err != nil {
-			fail(w, 404, "Could not open the logo")
-			return
-		}
-		defer f.Close()
-		st, _ := f.Stat()
-		w.Header().Set("cache-control", "no-store")
-		w.Header().Set("x-content-type-options", "nosniff")
-		w.Header().Set("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:")
-		http.ServeContent(w, r, filepath.Base(path), st.ModTime(), f)
+		s.logo(w, r)
+	case strings.HasPrefix(p, "/api/crowd"):
+		s.crowdAPI(w, r)
 	case p == "/api/info":
 		writeJSON(w, 200, map[string]any{"music": s.Lib.Root, "songs": s.Lib.Count(), "ai": ai.Available(s.Cfg)})
 	case p == "/api/songs":
@@ -372,4 +353,39 @@ func Running(port int) bool {
 	}
 	res.Body.Close()
 	return res.StatusCode == 200
+}
+
+// themeJS answers /theme.js with the chosen theme, read by every page before it draws anything.
+func (s *Server) themeJS(w http.ResponseWriter) {
+	s.mu.Lock()
+	id := s.Cfg.Theme
+	s.mu.Unlock()
+	b, _ := json.Marshal(theme.Load(id)) // json.Marshal escapes <, > and &, so this is safe inside a script.
+	w.Header().Set("content-type", "text/javascript; charset=utf-8")
+	w.Header().Set("cache-control", "no-store")
+	w.Header().Set("x-content-type-options", "nosniff")
+	_, _ = w.Write([]byte("window.__vibedjTheme=" + string(b) + ";\n"))
+}
+
+// logo serves the chosen theme's logo image.
+func (s *Server) logo(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	id := s.Cfg.Theme
+	s.mu.Unlock()
+	path, ok := theme.Logo(id)
+	if !ok {
+		fail(w, 404, "This theme has no logo")
+		return
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		fail(w, 404, "Could not open the logo")
+		return
+	}
+	defer f.Close()
+	st, _ := f.Stat()
+	w.Header().Set("cache-control", "no-store")
+	w.Header().Set("x-content-type-options", "nosniff")
+	w.Header().Set("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:")
+	http.ServeContent(w, r, filepath.Base(path), st.ModTime(), f)
 }

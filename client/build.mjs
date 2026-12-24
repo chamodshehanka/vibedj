@@ -9,6 +9,7 @@ fs.writeFileSync(out + '/fonts.css', css);
 fs.copyFileSync('static/index.html', out + '/index.html');
 fs.copyFileSync('static/favicon.svg', out + '/favicon.svg');
 fs.copyFileSync('static/stage.html', out + '/stage.html');
+fs.copyFileSync('static/crowd.html', out + '/crowd.html');
 // The Go server answers /theme.js with the chosen theme. This empty file is for the web demo.
 fs.writeFileSync(out + '/theme.js', '');
 const opts = { bundle: true, minify: true, write: false, logLevel: 'warning' };
@@ -17,6 +18,7 @@ const analyzer = (await build({ ...opts, entryPoints: ['src/analyze-worker.ts'] 
 fs.writeFileSync(out + '/deck-worklet.js', worklet);
 await build({ ...opts, write: true, entryPoints: ['src/main.ts'], outfile: out + '/app.js', define: { WORKLET: JSON.stringify(worklet), ANALYZER: JSON.stringify(analyzer) } });
 await build({ ...opts, write: true, entryPoints: ['src/stage.ts'], outfile: out + '/stage.js' });
+await build({ ...opts, write: true, entryPoints: ['src/crowd.ts'], outfile: out + '/crowd.js' });
 // The Go server sends the same rules to the AI, so take them from the TypeScript source.
 const rules = (await build({ ...opts, minify: false, format: 'esm', entryPoints: ['src/brain.ts'] })).outputFiles[0].text;
 const { RULES } = await import('data:text/javascript;base64,' + Buffer.from(rules).toString('base64'));

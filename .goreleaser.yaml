@@ -1,9 +1,12 @@
+# Releases: push a tag like v0.3.0 and GitHub Actions builds and publishes everything.
 version: 2
+project_name: vibedj
 before:
   hooks:
-    - sh -c "cd client && npm ci && node build.mjs"
+    - sh -c "cd client && npm ci && npx tsc -p . && node build.mjs"
 builds:
   - main: ./cmd/vibedj
+    binary: vibedj
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
     ldflags: ["-s -w -X main.version={{.Version}}"]
@@ -13,9 +16,19 @@ builds:
       - goos: windows
         goarch: arm64
 archives:
-  - formats: [tar.gz]
+  # vibedj update looks for exactly these names: vibedj_<version>_<os>_<arch>.tar.gz (.zip on Windows)
+  - name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
     format_overrides:
       - goos: windows
         formats: [zip]
+    files: [README.md, LICENSE, CHANGELOG.md]
 checksum:
   name_template: checksums.txt
+changelog:
+  use: github
+  filters:
+    exclude: ["^docs:", "^test:"]
+release:
+  footer: |
+    Update an existing install with `vibedj update`, or `go install github.com/chamodshehanka/vibedj/cmd/vibedj@latest`.

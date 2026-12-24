@@ -145,6 +145,19 @@ Colours you can set: `bg`, `ink`, `dim`, `panel`, `room`, `deck` (`a` and `b`), 
 - Type `screen: Make some noise!` in the prompt box to put a message on the stage, and `screen: clear` to remove it.
 - Add `?until=13:00` to the stage address (or `until` in the theme) for a countdown. The last ten seconds fill the screen, then it shows the theme's welcome line.
 
+## Crowd voting from phones
+
+```bash
+vibedj --crowd                                   # phones on the same Wi-Fi can vote and react
+vibedj --crowd --crowd-url http://192.168.1.20:4243/   # if the address shown is not the one phones should use
+```
+
+The stage screen shows a QR code. Press **Crowd vote** in the console to open a 45 second vote: Hype it up, Keep it chill, Drop it! or Next song. Phones see live percentages, and the stage shows the bars, then the winner. If an AI is set up, the winning vibe becomes one AI move (a "Drop it!" waits for your Go). People can send emoji reactions at any time, and they float up the stage screen.
+
+Phones get a separate page on port 4243 that can only read the vote, vote and send reactions. It cannot reach the decks, the library, the AI or the settings, and it takes no free text. Votes are anonymous and limited per phone and per network address, and reactions are rate limited.
+
+Venue Wi-Fi often stops phones from reaching a laptop. If phones can't open the page, put the laptop and audience on your own router or a phone hotspot.
+
 ## AI tracks with Lyria
 
 Google shut down Lyria RealTime, its live music model, on 15 December 2026, so VibeDJ makes AI tracks before the set and you mix them live like any other song.
@@ -173,13 +186,26 @@ The server only listens on this computer (127.0.0.1), refuses other host names, 
 - The analysis is saved per song and reused on the next load. It is thrown away if the file changes.
 - The old song on a deck is let go as soon as the new one is ready, and if you ask for two songs on one deck quickly, only the last one loads.
 
+## Versions and updating
+
+VibeDJ uses [semantic versioning](https://semver.org) (see [CHANGELOG.md](CHANGELOG.md)). Check yours, and update:
+
+```bash
+vibedj version --check   # shows your version and whether a newer one is out
+vibedj update            # installs the latest release in place
+```
+
+`vibedj update` uses `go install` if that is how you installed it, otherwise it downloads the release for your computer, checks it against the release's checksums, and swaps the binary. You can also update by hand with `go install github.com/chamodshehanka/vibedj/cmd/vibedj@latest`, or by downloading the new binary from the Releases page. Your settings, themes and saved song analysis stay where they are.
+
+To publish a release: add an entry to `CHANGELOG.md`, then `git tag v0.4.0 && git push origin v0.4.0`. GitHub Actions builds macOS, Linux and Windows binaries and publishes them.
+
 ## Development
 
 ```bash
 make build      # bundles client/ into web/dist, then builds ./vibedj
 make test
 ./vibedj --music ~/Music/DJ
-make release    # binaries for macOS, Linux and Windows in dist/
+make release    # binaries for macOS, Linux and Windows in dist/ (versioned from the latest git tag)
 ```
 
 The console (`client/src`) is TypeScript in strict mode, type-checked with `tsc` and bundled with esbuild, then embedded in the Go binary. Run `cd client && npm run typecheck` after changing it. The MCP server is a small JSON-RPC layer written directly on the standard library, because the official Go MCP SDK needs Go 1.25.

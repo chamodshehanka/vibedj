@@ -14,6 +14,21 @@ export interface StageDeck {
   prompt: string[] | null;
 }
 
+/** A crowd vote, as the vibedj server counts it. */
+export interface CrowdPoll {
+  id: number;
+  labels: string[];
+  counts: number[];
+  /** Seconds left; 0 once closed. */
+  endsIn: number;
+  done: boolean;
+  /** Index of the winning choice, or -1. */
+  winner: number;
+  voted: number;
+  running: boolean;
+}
+
 export type StageMsg =
-  | { kind: 'state'; t: number; theme: string; a: StageDeck; b: StageDeck; xf: number; lead: 'a' | 'b' | null; plan: 'waiting' | 'running' | null; shout: string }
+  | { kind: 'state'; t: number; theme: string; a: StageDeck; b: StageDeck; xf: number; lead: 'a' | 'b' | null; plan: 'waiting' | 'running' | null; shout: string; crowdUrl: string | null }
+  | { kind: 'crowd'; poll: CrowdPoll | null; reactions?: number[]; final?: boolean; emojis: string[] }
   | { kind: 'hello' };

@@ -1,7 +1,8 @@
 // The stage screen for a projector or LED wall. Open stage.html next to the console and press F for full screen.
 // It listens to the console over a BroadcastChannel, so it needs no server, no network and no AI tokens.
 import { applyCss, current } from './themes';
-import type { StageDeck, StageMsg } from './stage-feed';
+import qrcode from 'qrcode-generator';
+import type { CrowdPoll, StageDeck, StageMsg } from './stage-feed';
 
 const T = current(); applyCss(T);
 const cv = document.getElementById('s') as HTMLCanvasElement, g = cv.getContext('2d')!;
@@ -13,7 +14,18 @@ const ev = T.event || {};
 /* ---------- what the console last said ---------- */
 let state: Extract<StageMsg, { kind: 'state' }> | null = null, heard = 0;
 const ch = 'BroadcastChannel' in window ? new BroadcastChannel('vibedj-stage') : null;
-if (ch) { ch.onmessage = (e: MessageEvent<StageMsg>) => { if (e.data && e.data.kind === 'state') { state = e.data; heard = performance.now(); } }; ch.postMessage({ kind: 'hello' }); }
+if (ch) {
+  ch.onmessage = (e: MessageEvent<StageMsg>) => {
+    const m = e.data; if (!m) return;
+    if (m.kind === 'state') { state = m; heard = performance.now(); }
+    if (m.kind === 'crowd') {
+      if (m.emojis?.length) emojis = m.emojis;
+      if (m.poll) { poll = m.poll; pollEnds = Date.now() + m.poll.endsIn * 1000; if (m.final) wonAt = performance.now(); }
+      if (m.reactions) m.reactions.forEach((n, i) => { for (let j = 0; j < Math.min(n, 12); j++) burst(i); });
+    }
+  };
+  ch.postMessage({ kind: 'hello' });
+}
 
 /** The deck the room hears, and its beat right now, worked out from the last message and the time since. */
 function now(): { k: StageDeck | null; beat: number; bpm: number; lvl: number } {
@@ -23,6 +35,25 @@ function now(): { k: StageDeck | null; beat: number; bpm: number; lvl: number } 
   const beat = k.on ? k.beat + (Date.now() - state.t) / 1000 * k.bpm / 60 : k.beat;
   const mix = state.lead === 'a' ? 1 - state.xf : state.xf;
   return { k, beat, bpm: k.bpm, lvl: Math.min(1, k.lvl * Math.max(0.4, mix) * 1.4) };
+}
+
+/* ---------- crowd ---------- */
+let poll: CrowdPoll | null = null, pollEnds = 0, wonAt = -1e9, emojis: string[] = ['🔥', '🙌', '💃', '❤️', '🎉', '🤖'];
+interface Bubble { e: number; x: number; t0: number; life: number; drift: number; size: number }
+const bubbles: Bubble[] = [];
+function burst(e: number) {
+  if (bubbles.length > 120) bubbles.shift();
+  bubbles.push({ e, x: 0.06 + Math.random() * 0.88, t0: performance.now() + Math.random() * 300, life: 2600 + Math.random() * 1400, drift: (Math.random() - 0.5) * 0.08, size: 0.05 + Math.random() * 0.035 });
+}
+/** QR codes, made once per address. */
+const qrs = new Map<string, HTMLCanvasElement>();
+function qr(url: string): HTMLCanvasElement {
+  let c = qrs.get(url); if (c) return c;
+  const q = qrcode(0, 'M'); q.addData(url); q.make();
+  const n = q.getModuleCount(), cell = 8, quiet = 4; c = document.createElement('canvas'); c.width = c.height = (n + quiet * 2) * cell;
+  const x = c.getContext('2d')!; x.fillStyle = '#ffffff'; x.fillRect(0, 0, c.width, c.height); x.fillStyle = '#000000';
+  for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (q.isDark(r, k)) x.fillRect((k + quiet) * cell, (r + quiet) * cell, cell, cell);
+  qrs.set(url, c); return c;
 }
 
 /* ---------- countdown ---------- */
@@ -107,7 +138,7 @@ function frame() {
 
   // Middle: what is playing, or the event title before the music starts.
   const cx = W / 2; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-  const camOn = !!cam;
+  const camOn = !!cam || !!(poll && (poll.running || performance.now() - wonAt < 9000));
   const midX = camOn ? W * 0.3 : cx, maxW = camOn ? W * 0.5 : W * 0.8;
   if (k && k.on) {
     g.fillStyle = dim; g.font = font(600, H * 0.03); g.fillText('Now playing', midX, H * 0.36);
@@ -140,13 +171,65 @@ function frame() {
   }
 
   // Crowd camera in a gradient frame, mirrored like a selfie.
-  if (cam && cam.videoWidth) {
+  if (cam && cam.videoWidth && !(poll && (poll.running || performance.now() - wonAt < 9000))) {
     const fw = W * 0.4, fh = fw * 9 / 16, fx = W * 0.56, fy = H * 0.5 - fh / 2, b = Math.max(6, H * 0.012);
     const gr = g.createLinearGradient(fx, fy, fx + fw, fy + fh); P.forEach((c, i) => gr.addColorStop(i / Math.max(1, P.length - 1), c));
     g.fillStyle = gr; rr(fx - b, fy - b, fw + b * 2, fh + b * 2, b * 2); g.fill();
     g.save(); rr(fx, fy, fw, fh, b); g.clip(); g.translate(fx + fw, fy); g.scale(-1, 1);
     const s = Math.max(fw / cam.videoWidth, fh / cam.videoHeight), vw = cam.videoWidth * s, vh = cam.videoHeight * s;
     g.drawImage(cam, (fw - vw) / 2, (fh - vh) / 2, vw, vh); g.restore();
+  }
+
+  // Crowd vote: QR code, live bars and time left, on the right.
+  const url = state?.crowdUrl || null, showPoll = !!poll && (poll.running || performance.now() - wonAt < 9000);
+  if (showPoll && poll) {
+    const pw = W * 0.34, px = W - m - pw, py = H * 0.2, ph = H * 0.62;
+    g.fillStyle = alpha(T.panel, 0.94); rr(px, py, pw, ph, H * 0.03); g.fill();
+    g.textAlign = 'left'; g.textBaseline = 'top'; g.fillStyle = ink; g.font = font(700, H * 0.04);
+    const left = Math.max(0, Math.ceil((pollEnds - Date.now()) / 1000));
+    g.fillText(poll.running ? 'Vote on your phone' : 'The crowd has spoken', px + H * 0.03, py + H * 0.03);
+    g.fillStyle = dim; g.font = font(600, H * 0.026); g.fillText(poll.running ? left + ' seconds left' : '', px + H * 0.03, py + H * 0.085);
+    let y = py + H * 0.14;
+    if (url && poll.running) {
+      const qs = Math.min(pw * 0.42, H * 0.2), c = qr(url); g.imageSmoothingEnabled = false; g.drawImage(c, px + H * 0.03, y, qs, qs); g.imageSmoothingEnabled = true;
+      g.fillStyle = dim; g.font = font(600, H * 0.022); g.fillText('Scan, or open', px + H * 0.05 + qs, y + qs * 0.3);
+      g.fillStyle = ink; fit(url.replace(/^https?:\/\//, '').replace(/\/$/, ''), pw - qs - H * 0.08, H * 0.028, 700); g.fillText(url.replace(/^https?:\/\//, '').replace(/\/$/, ''), px + H * 0.05 + qs, y + qs * 0.3 + H * 0.035);
+      y += qs + H * 0.03;
+    }
+    const total = poll.counts.reduce((a, b) => a + b, 0), bh = Math.min(H * 0.06, (py + ph - y - H * 0.03) / poll.labels.length - H * 0.012);
+    poll.labels.forEach((l, i) => {
+      const c = P[i % P.length], share = total ? poll!.counts[i] / total : 0, bx = px + H * 0.03, bwd = pw - H * 0.06, win = !poll!.running && poll!.winner === i;
+      g.fillStyle = alpha(c, 0.22); rr(bx, y, bwd, bh, bh * 0.3); g.fill();
+      g.fillStyle = c; rr(bx, y, Math.max(bh * 0.6, bwd * share), bh, bh * 0.3); g.fill();
+      if (win) { g.lineWidth = 4; g.strokeStyle = ink; rr(bx, y, bwd, bh, bh * 0.3); g.stroke(); }
+      g.fillStyle = ink; g.textBaseline = 'middle'; g.textAlign = 'left'; g.font = font(700, bh * 0.5); g.fillText(l, bx + bh * 0.35, y + bh / 2 + 1);
+      g.textAlign = 'right'; g.fillText(total ? Math.round(share * 100) + '%' : '', bx + bwd - bh * 0.3, y + bh / 2 + 1);
+      y += bh + H * 0.012;
+    });
+    if (!poll.running) {
+      g.textAlign = 'left'; g.textBaseline = 'top'; g.fillStyle = dim; g.font = font(600, H * 0.026);
+      g.fillText(poll.winner >= 0 ? total + (total === 1 ? ' vote' : ' votes') : 'No votes this time', px + H * 0.03, y + H * 0.01);
+    }
+  } else if (url) {
+    // Between votes, a small QR so people can send reactions any time.
+    const qs = H * 0.13, c = qr(url), qx = W - m - qs, qy = H - m - qs - (until !== null ? H * 0.08 : 0);
+    g.fillStyle = '#fff'; rr(qx - 6, qy - 6, qs + 12, qs + 12, 10); g.fill(); g.imageSmoothingEnabled = false; g.drawImage(c, qx, qy, qs, qs); g.imageSmoothingEnabled = true;
+    g.textAlign = 'right'; g.textBaseline = 'bottom'; g.fillStyle = dim; g.font = font(600, H * 0.022); g.fillText('React from your phone', qx - H * 0.02, qy + qs);
+  }
+  // Winner banner for a few seconds after a vote closes.
+  if (poll && !poll.running && poll.winner >= 0 && performance.now() - wonAt < 6000) {
+    // Left of the poll panel, below the logo, so it never covers the tempo.
+    const t = 'The crowd picked: ' + poll.labels[poll.winner], c = P[poll.winner % P.length], bh = H * 0.12, by = H * 0.17, bx = m, bwd = W - m * 3 - W * 0.34;
+    g.fillStyle = c; rr(bx, by, bwd, bh, bh * 0.3); g.fill();
+    g.fillStyle = light ? '#fff' : '#0b0b0d'; g.textAlign = 'center'; g.textBaseline = 'middle'; fit(t, bwd * 0.9, H * 0.06); g.fillText(t, bx + bwd / 2, by + bh / 2 + 2);
+  }
+  // Emoji reactions floating up from the bottom.
+  const tnow = performance.now();
+  for (let i = bubbles.length - 1; i >= 0; i--) {
+    const b = bubbles[i], u = (tnow - b.t0) / b.life;
+    if (u < 0) continue; if (u > 1) { bubbles.splice(i, 1); continue; }
+    g.globalAlpha = Math.min(1, (1 - u) * 2.2); g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `${H * b.size}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+    g.fillText(emojis[b.e] || '🎉', (b.x + b.drift * u + Math.sin(u * 9 + b.x * 20) * 0.01) * W, H * (1.02 - u * 0.75)); g.globalAlpha = 1;
   }
 
   // The DJ's message, typed as "screen: ..." in the console.

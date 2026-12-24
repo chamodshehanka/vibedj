@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import * as AU from './audio';
 import { clean, RULES, findDrops, digits } from './brain';
 import { THEMES, applyCss, current } from './themes';
-import type { StageMsg } from './stage-feed';
+import type { CrowdPoll, StageMsg } from './stage-feed';
 import type {
   AnalyzeResult, AutoMix, Control, ControlKey, Deck, DeckId, LibrarySong, PhonesMode, Plan, PlayerMsg,
   SavedAnalysis, Song, State, Step, WaveMap,
@@ -833,7 +833,8 @@ function toggleLib(open = $('lib').hidden) { $('lib').hidden = !open; if (open) 
 type AgentCmd =
   | { t: 'plan'; cid: number; plan: unknown }
   | { t: 'load'; cid: number; deck: string; id: string }
-  | { t: 'go' | 'stop' | 'automix'; cid: number };
+  | { t: 'go' | 'stop' | 'automix'; cid: number }
+  | { t: 'crowd'; cid?: undefined; poll: CrowdPoll | null; reactions?: number[]; final?: boolean; url?: string };
 if (LOCAL) {
   $('libbtn').hidden = false; $('libbtn').onclick = () => toggleLib(); $('lclose').onclick = () => toggleLib(false); $('lrescan').onclick = () => void getSongs(true);
   $('lq').addEventListener('input', drawLib); $('lmatch').addEventListener('change', drawLib);
@@ -841,6 +842,7 @@ if (LOCAL) {
   const ev = new EventSource('/api/events');
   ev.onmessage = async (m: MessageEvent<string>) => {
     let c: AgentCmd; try { c = JSON.parse(m.data) as AgentCmd; } catch { return; }
+    if (c.t === 'crowd') { crowdEvent(c); return; }
     const ack = (ok: boolean, msg: string) => { api('/api/ack', { cid: c.cid, ok, msg }).catch(() => {}); };
     if (c.t === 'plan') {
       const p = clean(c.plan); if (!p.steps.length) return ack(false, 'The plan had no steps the console could use.');
@@ -862,17 +864,65 @@ if (LOCAL) {
   setInterval(() => { if (document.visibilityState !== 'hidden' || S.a.on || S.b.on) api('/api/state', facts()).catch(() => {}); }, 1500);
 }
 
+/* ---------- crowd voting (vibedj --crowd) ---------- */
+/** What each crowd choice asks the AI for. Phones only ever see the labels. */
+const CROWD: { label: string; prompt: string }[] = [
+  { label: 'Hype it up', prompt: 'The crowd voted to hype it up: build energy on the playing deck for 16 beats with filter and shorter loops, then release back into the song at full energy.' },
+  { label: 'Keep it chill', prompt: 'The crowd voted to keep it chill: soften the highs, gentle filter, calm and deep for the next 32 beats, then back to neutral.' },
+  { label: 'Drop it!', prompt: "The crowd voted for a drop: get a drop ready into the other deck's drop pad with an 8 beat build. Wait for my go." },
+  { label: 'Next song', prompt: 'The crowd wants the next song: a smooth 32 beat blend into the other deck.' },
+];
+let crowdOn = false, crowdEmojis: string[] = [], crowdPoll: CrowdPoll | null = null;
+function crowdEvent(c: Extract<AgentCmd, { t: 'crowd' }>) {
+  if (c.url) crowdUrl = c.url;
+  if (c.poll) crowdPoll = c.poll;
+  stage?.postMessage({ kind: 'crowd', poll: c.poll ?? null, reactions: c.reactions, final: c.final, emojis: crowdEmojis } satisfies StageMsg);
+  showCrowd();
+  if (c.final && c.poll) {
+    const w = c.poll.winner, total = c.poll.counts.reduce((a, b) => a + b, 0);
+    if (w < 0) { say('Nobody voted. Try again, or keep mixing.'); return; }
+    const pick = CROWD.find((o) => o.label === c.poll!.labels[w]);
+    say('The crowd picked ' + c.poll.labels[w] + ' (' + c.poll.counts[w] + ' of ' + total + ' votes).' + (brain && pick ? ' Planning it now.' : ''));
+    if (brain && pick) setTimeout(() => void ask(pick.prompt), 600);
+  }
+}
+let crowdTimer = 0;
+function showCrowd() {
+  const b = $<HTMLButtonElement>('crowdbtn'); clearInterval(crowdTimer);
+  const p = crowdPoll;
+  if (p && p.running) {
+    const end = Date.now() + p.endsIn * 1000;
+    const tick = () => { const left = Math.max(0, Math.ceil((end - Date.now()) / 1000)); b.textContent = 'End vote (' + left + 's)'; };
+    tick(); crowdTimer = window.setInterval(tick, 500);
+  } else b.textContent = 'Crowd vote';
+}
+if (LOCAL) {
+  api<{ enabled: boolean; urls?: string[]; poll?: CrowdPoll; emojis?: string[] }>('/api/crowd').then((r) => {
+    if (!r.enabled) return;
+    crowdOn = true; crowdUrl = r.urls?.[0] || null; crowdEmojis = r.emojis || []; crowdPoll = r.poll || null;
+    const b = $<HTMLButtonElement>('crowdbtn'); b.hidden = false; showCrowd();
+    b.onclick = async () => {
+      try {
+        if (crowdPoll && crowdPoll.running) { await api('/api/crowd/close', {}); return; }
+        crowdPoll = await api<CrowdPoll>('/api/crowd/poll', { labels: CROWD.map((o) => o.label), seconds: 45 });
+        showCrowd(); say('Vote open for 45 seconds. The stage screen shows the QR code.' + (crowdUrl ? ' Phones open ' + crowdUrl : ''));
+      } catch (e) { say('Could not start the vote: ' + String((e as Error).message)); }
+    };
+  }).catch(() => {});
+}
+void crowdOn;
+
 /* ---------- frame ---------- */
 /* ---------- stage screen ---------- */
 /* The stage page (stage.html) listens on this channel. Same computer, same browser, no server and no AI tokens. */
 const stage = 'BroadcastChannel' in window ? new BroadcastChannel('vibedj-stage') : null;
-let shoutNow = '';
+let shoutNow = '', crowdUrl: string | null = null;
 function toStage(m: { kind: 'shout'; text: string }) { shoutNow = m.text; sendStage(); }
 let lastStage = 0;
 function sendStage() {
   if (!stage) return;
   const d = (k: Deck) => ({ name: k.name, on: k.on, bpm: Math.round(bpm(k) * 100) / 100, beat: beatAt(k), lvl: k.lvl, vol: k.vol, prompt: k.prompt || null });
-  const l = lead(), m: StageMsg = { kind: 'state', t: Date.now(), theme: THEME.id, a: d(S.a), b: d(S.b), xf: S.xf, lead: l ? l.d : null, plan: plan ? (plan.run ? 'running' : 'waiting') : null, shout: shoutNow };
+  const l = lead(), m: StageMsg = { kind: 'state', t: Date.now(), theme: THEME.id, a: d(S.a), b: d(S.b), xf: S.xf, lead: l ? l.d : null, plan: plan ? (plan.run ? 'running' : 'waiting') : null, shout: shoutNow, crowdUrl };
   stage.postMessage(m);
 }
 if (stage) stage.onmessage = (e: MessageEvent<{ kind?: string }>) => { if (e.data && e.data.kind === 'hello') sendStage(); };
