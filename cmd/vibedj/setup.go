@@ -90,6 +90,7 @@ func showConfig() {
 		{Name: "theme", Value: c.Theme}, {Name: "provider", Value: c.Provider},
 		{Name: "models.claude", Value: c.Models.Claude}, {Name: "models.gemini", Value: c.Models.Gemini},
 		{Name: "models.openai", Value: c.Models.OpenAI}, {Name: "models.ollama", Value: c.Models.Ollama},
+		{Name: "models.claudecode", Value: c.Models.ClaudeCode},
 		{Name: "ollamaUrl", Value: c.OllamaURL}, {Name: "openaiBaseUrl", Value: c.OpenAIBaseURL},
 		{Name: "lyria", Value: c.Lyria}, {Name: "crowdCloud", Value: c.CrowdCloud},
 	}

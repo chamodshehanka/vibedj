@@ -17,6 +17,8 @@ type Models struct {
 	Gemini string `json:"gemini"`
 	OpenAI string `json:"openai"`
 	Ollama string `json:"ollama"`
+	// ClaudeCode is the model for the claudecode provider, which runs the signed-in Claude Code CLI.
+	ClaudeCode string `json:"claudecode"`
 }
 
 type Config struct {
@@ -40,13 +42,13 @@ var ThemeName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 func ThemesDir() string { return filepath.Join(Dir(), "themes") }
 
 // Keys lists the settings "vibedj config set" accepts.
-var Keys = []string{"music", "port", "open", "provider", "models.claude", "models.gemini", "models.openai", "models.ollama", "ollamaUrl", "openaiBaseUrl", "theme", "lyria", "crowdCloud"}
+var Keys = []string{"music", "port", "open", "provider", "models.claude", "models.gemini", "models.openai", "models.ollama", "models.claudecode", "ollamaUrl", "openaiBaseUrl", "theme", "lyria", "crowdCloud"}
 
 func Defaults() Config {
 	home, _ := os.UserHomeDir()
 	return Config{
 		Music: filepath.Join(home, "Music"), Port: 4242, Open: true, Provider: "auto",
-		Models:    Models{Claude: "claude-haiku-5-5", Gemini: "gemini-flash-latest", OpenAI: "gpt-5-mini", Ollama: "llama3.2"},
+		Models:    Models{Claude: "claude-haiku-5-5", Gemini: "gemini-flash-latest", OpenAI: "gpt-5-mini", Ollama: "llama3.2", ClaudeCode: "haiku"},
 		OllamaURL: "http://127.0.0.1:11434", OpenAIBaseURL: "https://api.openai.com/v1",
 		Theme: "classic", Lyria: "lyria-3.5",
 	}
@@ -108,10 +110,10 @@ func Set(key, value string) (string, error) {
 		value = strconv.FormatBool(c.Open)
 	case "provider":
 		switch value {
-		case "auto", "claude", "gemini", "openai", "ollama":
+		case "auto", "claude", "gemini", "openai", "ollama", "claudecode":
 			c.Provider = value
 		default:
-			return "", errors.New("provider must be auto, claude, gemini, openai or ollama")
+			return "", errors.New("provider must be auto, claude, gemini, openai, ollama or claudecode")
 		}
 	case "models.claude":
 		c.Models.Claude = value
@@ -121,6 +123,8 @@ func Set(key, value string) (string, error) {
 		c.Models.OpenAI = value
 	case "models.ollama":
 		c.Models.Ollama = value
+	case "models.claudecode":
+		c.Models.ClaudeCode = value
 	case "ollamaUrl":
 		c.OllamaURL = value
 	case "openaiBaseUrl":
