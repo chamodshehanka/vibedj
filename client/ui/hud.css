@@ -1,0 +1,37 @@
+/* Progress card and toasts. Colours come from the theme: --a, --b, --ink, --dim and --panel. */
+.job{--at:0;--line:color-mix(in srgb,var(--ink) 16%,transparent);--good:#3fc56b;--bad:#ff6b5e;position:relative;width:100%;padding:12px 14px 14px;border-radius:12px;color:var(--ink);background:color-mix(in srgb,var(--panel) 92%,transparent);border:1px solid var(--line);box-shadow:0 14px 40px #0007;font-size:15px;line-height:1.35;text-align:left}
+[data-mode=light] .job{--good:#188038;--bad:#c5221f;box-shadow:0 10px 30px #0003}
+.job header{display:flex;align-items:center;gap:8px;padding:0}.job header strong{font-size:16px;font-weight:700}.job header em{margin-left:auto;font-style:normal;font-weight:600;color:var(--dim);font-variant-numeric:tabular-nums}
+.job.s-done header em{color:var(--good)}.job.s-failed header em{color:var(--bad)}
+.job .x{min-height:28px;width:28px;padding:0;margin:-4px -6px -4px 0;background:none;border:0;color:var(--dim);font-size:20px;cursor:pointer}
+.job .ask{margin:2px 0 8px;color:var(--dim);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.job ol{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:4px}.job li{display:flex;align-items:center;gap:8px;color:var(--dim)}.job li.live{color:var(--ink);font-weight:600}
+.job .sec{font-variant-numeric:tabular-nums;color:var(--dim);font-weight:500}
+.mk{flex:none;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;border:2px solid var(--line)}
+.mk.ok{background:var(--good);border-color:var(--good);color:#06150b}[data-mode=light] .mk.ok{color:#fff}.mk.bad{border-color:var(--bad);color:var(--bad)}.mk.now{border-color:var(--line);border-top-color:var(--a);border-right-color:var(--b);animation:vspin .8s linear infinite}
+@keyframes vspin{to{transform:rotate(1turn)}}
+.job .scan{height:4px;border-radius:4px;margin:0 0 10px;background:var(--line);overflow:hidden;position:relative}
+.job .scan::after{content:"";position:absolute;inset:0;width:36%;border-radius:4px;background:linear-gradient(90deg,var(--a),var(--b));animation:vscan 1.3s ease-in-out infinite alternate}
+@keyframes vscan{from{transform:translateX(-20%)}to{transform:translateX(200%)}}
+.job .hint{margin:0 0 10px;color:var(--dim)}
+.tl{position:relative;margin:2px 0 8px;display:grid;gap:3px}
+.lane{display:grid;grid-template-columns:32px minmax(0,1fr);align-items:center}.lane>span{font-size:13px;font-weight:700;color:var(--dim)}
+.la>span{color:var(--a)}.lb>span{color:var(--b)}
+.track{position:relative;height:calc(var(--rows)*9px + 5px);border-radius:4px;background:color-mix(in srgb,var(--ink) 7%,transparent);overflow:hidden}
+.track .bar{position:absolute;top:0;bottom:0;width:1px;background:var(--line)}
+.track b{position:absolute;height:7px;border-radius:3px;background:var(--c);opacity:.6;transition:opacity .2s}.track b.hit{width:7px;border-radius:50%}
+.la{--c:var(--a)}.lb{--c:var(--b)}.lx{--c:var(--ink)}
+.track b.on{opacity:1;box-shadow:0 0 10px var(--c)}.track b.past{opacity:.28}
+.tl .head{position:absolute;top:-2px;bottom:-2px;width:2px;border-radius:2px;background:var(--ink);left:calc(32px + (100% - 32px)*var(--at));margin-left:-1px;opacity:0}.s-playing .head{opacity:1}
+.job .step{margin:0;min-height:20px;overflow-wrap:anywhere}
+.job .acts{display:flex;gap:8px;margin-top:10px}.job .acts button{min-height:38px;padding:0 14px;border:0;border-radius:8px;font:inherit;font-weight:600;color:var(--ink);background:color-mix(in srgb,var(--ink) 14%,transparent);cursor:pointer;display:inline-flex;align-items:center;gap:8px}.job .acts button:hover{background:color-mix(in srgb,var(--ink) 24%,transparent)}
+.job .acts .go,[data-mode] .job .acts .go{background:#1a8843;color:#fff}.job .acts .go:hover{background:#1f9d4c}.job .acts kbd{font-size:12px;min-width:0;padding:0 5px;border:1px solid currentColor;border-radius:4px;background:none;color:inherit;opacity:.8}
+.toast{pointer-events:auto;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 10px;padding:10px 12px;border-radius:12px;color:var(--ink);background:color-mix(in srgb,var(--panel) 94%,transparent);border:1px solid color-mix(in srgb,var(--ink) 16%,transparent);box-shadow:0 12px 32px #0007;font-size:15px;line-height:1.35;animation:vin .22s cubic-bezier(.2,.9,.3,1.2)}
+.toast.off{opacity:0;transform:translateX(16px);transition:.18s}
+@keyframes vin{from{opacity:0;transform:translateY(-8px) scale(.97)}}
+.toast .mk{margin-top:1px;--line:color-mix(in srgb,var(--ink) 20%,transparent);--good:#3fc56b;--bad:#ff6b5e}.toast .mk.warn{border-color:#f2b636;color:#f2b636}.toast .mk.info{border-color:var(--b);color:var(--b)}
+[data-mode=light] .toast .mk{--good:#188038;--bad:#c5221f}[data-mode=light] .toast .mk.warn{border-color:#a56300;color:#a56300}
+.toast strong{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.toast p{grid-column:2;margin:0;color:var(--dim);overflow-wrap:anywhere}
+.toast .x{grid-column:3;grid-row:1;min-height:24px;width:24px;padding:0;background:none;border:0;color:var(--dim);font-size:18px;cursor:pointer}
+.toast .act{grid-column:2;justify-self:start;margin-top:6px;min-height:34px;padding:0 12px;border-radius:8px}
+@media (prefers-reduced-motion:reduce){.job *,.job *::after,.toast,.toast *{animation-duration:0s!important;transition:none!important}.job .scan::after{width:100%;opacity:.5}}

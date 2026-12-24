@@ -43,6 +43,28 @@ export function clean(raw: unknown): Plan {
   return { say: String(r.say || '').slice(0, 240), wait: !!r.wait, steps };
 }
 
+const NAMES: Record<Control, string> = { low: 'bass', mid: 'mids', hi: 'highs', filter: 'filter', vol: 'volume', trim: 'gain', tempo: 'tempo' };
+/** One step in plain words, for the progress card. */
+export function describe(s: Step): string {
+  const D = 'Deck ' + (s.deck || '').toUpperCase(), n = (v: number, w: string) => v + ' ' + w + (v === 1 ? '' : 's');
+  const over = (s.over ?? 0) >= 0.25 ? ' over ' + n(Math.round((s.over ?? 0) * 100) / 100, 'beat') : '';
+  switch (s.do) {
+    case 'play': return D + ' starts';
+    case 'pause': return D + ' stops';
+    case 'pad': return D + ' jumps to pad ' + s.pad;
+    case 'sync': return D + ' matches the tempo';
+    case 'loop': return D + ' loops ' + n(s.beats ?? 4, 'beat');
+    case 'loop_off': return D + ' leaves the loop';
+  }
+  const to = s.to ?? 0;
+  if (s.key === 'xf') return 'Crossfader to ' + (to <= 0.02 ? 'deck A' : to >= 0.98 ? 'deck B' : Math.abs(to - 0.5) < 0.03 ? 'the middle' : Math.round(to * 100) + '%') + over;
+  const deck = 'Deck ' + (s.key || 'a')[0].toUpperCase(), c = (s.key || '').slice(2) as Control;
+  if (c === 'tempo') return deck + ' tempo ' + (to > 0 ? '+' : '') + Math.round(to * 10) / 10 + '%' + over;
+  if (c === 'filter') return deck + (Math.abs(to - 0.5) < 0.03 ? ' filter off' : to < 0.5 ? ' muffles' : ' thins out') + over;
+  if (c === 'low' || c === 'mid' || c === 'hi') return deck + ' ' + NAMES[c] + (to <= 0.03 ? ' out' : Math.abs(to - 0.5) < 0.03 ? ' back to normal' : ' to ' + Math.round(to * 100) + '%') + over;
+  return deck + ' ' + (NAMES[c] || c) + ' to ' + Math.round(to * 100) + '%' + over;
+}
+
 export const RULES = `You are the hands of a DJ on a two-deck console. The DJ tells you a vibe or a move; you answer with a timed plan the console runs.
 Reply with JSON only: {"say": string, "wait": boolean, "steps": [step]}
 "say": one short friendly sentence telling the DJ what will happen. No em dashes.

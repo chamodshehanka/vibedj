@@ -1,6 +1,8 @@
 // The website at chamodshehanka.github.io/vibedj. The Go binary leaves this page out.
 import type { Metadata } from 'next';
 import { asset, SITE, version } from '../lib/site';
+import { PromptDemo } from '../ui/PromptDemo';
+import { Card, Code, Install, Keyboard, Nav, Tilt } from '../ui/site';
 import './site.css';
 
 const title = 'VibeDJ: a DJ console you can prompt';
@@ -12,72 +14,91 @@ export const metadata: Metadata = {
   twitter: { card: 'summary_large_image' },
 };
 
+const SAID = ['slow sunset blend into B', 'loop the last bar, then let it go', 'drop on my go', 'warm it up over 64 beats', 'swap the basses halfway', 'thin out deck A, then hit the drop', 'cool down, no hard cuts', 'shorten the loop until it bursts'];
+/** Bars for the drop picture: a quiet build, then the drop. */
+const WAVE = Array.from({ length: 56 }, (_, i) => (i < 30 ? 14 + ((i * 37) % 17) + i * 0.5 : 62 + ((i * 53) % 38)));
+
 export default function Home() {
+  const said = SAID.map((t) => <span key={t}>{t}</span>);
   return (
     <>
+      <Nav>
+        <a className="logo" href={asset('')}><img src={asset('favicon.svg')} alt="" width={30} height={30} /><span><span>Vibe</span><b>DJ</b></span></a>
+        <nav><a href="#prompt">Prompts</a><a href="#features">Features</a><a href="#keys">Keys</a><a href="#install">Install</a><a className="gh" href="https://github.com/chamodshehanka/vibedj">GitHub</a></nav>
+      </Nav>
+      <div className="lights" aria-hidden="true"><i /><i /><b /></div>
+      <main className="wrap">
+        <div className="hero">
+          <a className="pill" href="#new"><b>{`v${version}`}</b> is out: watch every AI move as it happens</a>
+          <h1>A DJ console you can <em>prompt</em></h1>
+          <p className="lead">Two decks, a mixer and your own music folder, in 3D in your browser. Mix with the keyboard, or say what you want and an AI plays it on the beat.</p>
+          <div className="cta">
+            <a className="btn main" href="#install"><span>Install VibeDJ</span></a>
+            <a className="btn" href={asset('app/')}>Try it in your browser</a>
+          </div>
+          <Tilt><img src={asset('console.jpg')} width={1440} height={900} alt="The VibeDJ console: two decks with waveforms, hot cue pads and jog wheels, a mixer in the middle, a prompt box below, and a panel on the right showing an AI's plan on a beat timeline" /></Tilt>
+        </div>
+      </main>
+
+      <div className="belt" aria-hidden="true"><div>{said}{SAID.map((t) => <span key={t + 2}>{t}</span>)}</div></div>
+
       <div className="wrap">
-      <header>
-      <a className="logo" href={asset("")}><img src={asset("favicon.svg")} alt="" width={34} height={34} /><span><span>Vibe</span><b>DJ</b></span></a>
-      <nav><a href="#features">Features</a><a href="#install">Install</a><a href="#mcp">MCP</a><a className="gh" href="https://github.com/chamodshehanka/vibedj">GitHub</a></nav>
-      </header>
-      <div className="hero">
-      <a className="pill" href="#new"><b>{`v${version}`}</b> is out: run your set from the terminal</a>
-      <h1>A DJ console you can <em>prompt</em></h1>
-      <p className="lead">Two decks, a mixer and your own music folder, in 3D in your browser. Mix with the keyboard, or type "slow sunset blend into B" and an AI plans the move and plays it on the beat.</p>
-      <div className="cta">
-      <a className="btn main" href="#install">{`Download v${version}`}</a>
-      <a className="btn" href={asset("app/")}>Try the console in your browser</a>
-      </div>
-      <div className="shot"><img src={asset("console.jpg")} width={1280} height={800} alt="The VibeDJ console: two decks with waveforms, hot cue pads and jog wheels, a mixer in the middle, and a prompt box at the bottom" /></div>
-      </div>
-      <section id="features">
-      <h2>What it does</h2>
-      <div className="grid">
-      <div className="card"><h3><span className="dot" style={{ background: "var(--a)" }}></span>Your music folder</h3><p>MP3, M4A, AAC, WAV, FLAC, OGG, Opus and AIFF, in subfolders too. Search the library and load onto either deck.</p></div>
-      <div className="card"><h3><span className="dot" style={{ background: "var(--b)" }}></span>Prompt the vibe</h3><p>Describe the move in plain words. The AI sends a timed plan, and the console fires it on the beat, or waits for you to press Go.</p></div>
-      <div className="card"><h3><span className="dot" style={{ background: "#3fc56b" }}></span>Any AI</h3><p>Claude, Gemini, OpenAI or any OpenAI-compatible service, or Ollama fully offline. About 2,000 tokens a prompt.</p></div>
-      <div className="card"><h3><span className="dot" style={{ background: "#e4c23b" }}></span>Many keys at once</h3><p>Hold EQ, filter, volume and the crossfader together. Keys follow their physical position on any keyboard layout.</p></div>
-      <div className="card"><h3><span className="dot" style={{ background: "#c35ee8" }}></span>Finds the drop</h3><p>BPM, first beat and drops are detected in the background while you keep mixing, then saved so the next load is instant.</p></div>
-      <div className="card"><h3><span className="dot" style={{ background: "#e8504f" }}></span>Headphone cue</h3><p>Preview the next song before the crowd hears it, on a second output or split left and right on one pair.</p></div>
-      <div className="card"><h3><span className="dot" style={{ background: "#4285F4" }}></span>Stage screen and themes</h3><p>A projector view that moves on the beat, with prompt tiles, messages and a countdown. DevFest themes built in, or bring your own logo.</p></div>
-      <div className="card"><h3><span className="dot" style={{ background: "#34A853" }}></span>Crowd voting</h3><p>The audience scans a QR code, votes for the next vibe and sends emoji reactions. The winning vibe becomes one AI move.</p></div>
-      <div className="card"><h3><span className="dot" style={{ background: "#FBBC04" }}></span>AI tracks with Lyria</h3><p>Make instrumental tracks from a prompt before your set with vibedj generate, then mix them live.</p></div>
-      </div>
-      </section>
-      <section id="new">
-      <h2>{`New in v${version}: a live terminal screen`}</h2>
-      <div className="new">
-      <figure><img src={asset("terminal.png")} width={993} height={648} loading="lazy" alt="The terminal screen: deck A playing with its tempo and beats left, deck B paused, the crossfader, a crowd vote with live bars, and the keys along the bottom" />
-      <figcaption><b>Terminal screen.</b> See both decks, search and load songs, type a vibe, open a crowd vote and show its QR code, without leaving the terminal. Built with <a href="https://charm.land">Charm</a>.</figcaption></figure>
-      <figure><img src={asset("visuals.jpg")} width={1280} height={720} loading="lazy" alt="Four stage visuals: laser beams, a neon tunnel, a glowing crystal in a cloud of particles, and a city of coloured blocks" />
-      <figcaption><b>Stage visuals.</b> Press Stage screen in the console, drag the window to the projector and press F. Lasers, a tunnel, a crystal and a city move on the beat, build up before a drop and burst on it, with no AI tokens. Keys 1 to 4 pick one.</figcaption></figure>
-      
-      </div>
-      <p className="note">Also new: <code>vibedj setup</code> chooses your music, AI and theme step by step, and VibeDJ now tells you when another version is still running. Updating from 0.4 or older? Quit the running VibeDJ first, then run <code>vibedj update</code>. See the <a href="https://github.com/chamodshehanka/vibedj/blob/main/CHANGELOG.md">changelog</a>.</p>
-      </section>
-      <section id="install">
-      <h2>Install</h2>
-      <div className="steps">
-      <div>
-      <h3>With Go</h3>
-      <pre>{"go install github.com/chamodshehanka/vibedj/cmd/vibedj@latest\nvibedj --music ~/Music/DJ"}</pre>
-      </div>
-      <div>
-      <h3>{`Or download v${version}`}</h3>
-      <pre><span className="c">{"# macOS with an Intel chip; pick yours below"}</span>{"\ncurl -LO https://github.com/chamodshehanka/vibedj/releases/download/v__VERSION__/vibedj___VERSION___darwin_amd64.tar.gz\ntar xzf vibedj___VERSION___darwin_amd64.tar.gz vibedj\n./vibedj --music ~/Music/DJ".replaceAll('__VERSION__', version)}</pre>
-      </div>
-      </div>
-      <div className="dl">
-      <a href={`https://github.com/chamodshehanka/vibedj/releases/download/v${version}/vibedj_${version}_darwin_arm64.tar.gz`}>macOS, Apple silicon<small>M1 and later</small></a>
-      <a href={`https://github.com/chamodshehanka/vibedj/releases/download/v${version}/vibedj_${version}_darwin_amd64.tar.gz`}>macOS, Intel<small>Older Macs</small></a>
-      <a href={`https://github.com/chamodshehanka/vibedj/releases/download/v${version}/vibedj_${version}_windows_amd64.zip`}>Windows<small>64-bit</small></a>
-      <a href={`https://github.com/chamodshehanka/vibedj/releases/download/v${version}/vibedj_${version}_linux_amd64.tar.gz`}>Linux<small>x86-64; arm64 on the <span style={{ textDecoration: "underline" }}>Releases page</span></small></a>
-      </div>
-      <h3>Already installed?</h3>
-      <pre>{"vibedj version --check   "}<span className="c">{"# is there a newer version?"}</span>{"\nvibedj update            "}<span className="c">{"# install it in place, settings kept"}</span></pre>
-      <p className="note">Coming from 0.2.0, which has no update command? Download once with the links above, or run <code>go install github.com/chamodshehanka/vibedj/cmd/vibedj@latest</code>. A Mac may block a binary downloaded in the browser once: run <code>xattr -d com.apple.quarantine ./vibedj</code>. Every version is on the <a href="https://github.com/chamodshehanka/vibedj/releases">Releases page</a>.</p>
-      <p className="note">The console opens at http://localhost:4242. Save your folder with <code>vibedj config set music ~/Music/DJ</code>. Songs from Apple Music, Spotify or YouTube won't play, because they are locked.</p>
-      </section>
+        <section id="prompt">
+          <h2>Say it. Watch it land on the beat.</h2>
+          <p className="sub">The AI answers with a timed plan. You see each step before it plays, and you can stop it or grab a knob back at any moment.</p>
+          <PromptDemo />
+        </section>
+
+        <section id="features">
+          <h2>What it does</h2>
+          <div className="bento">
+            <Card className="w2" color="#4285F4"><h3>A stage screen that keeps time</h3><p>Lasers, a tunnel, a crystal and a city move on the beat, build up before a drop and burst on it. They use no AI tokens.</p><img className="full" src={asset('visuals.jpg')} width={1280} height={720} loading="lazy" alt="Four stage visuals: laser beams, a neon tunnel, a glowing crystal in a cloud of particles, and a city of coloured blocks" /></Card>
+            <Card color="var(--a)"><h3>Finds the drop</h3><p>Tempo, first beat and drops are found while you keep mixing, then saved, so the next load is instant.</p><div className="wave" aria-hidden="true">{WAVE.map((h, i) => <i key={i} className={i < 30 ? '' : 'hot'} style={{ height: h + '%' }} />)}</div></Card>
+            <Card color="#34A853"><h3>The crowd picks</h3><p>People scan a QR code to vote and send reactions. The winning vibe becomes the next move.</p><div className="votes" aria-hidden="true"><span style={{ width: '46%' }}>Hype it up</span><span style={{ width: '30%' }}>Keep it chill</span><span className="win" style={{ width: '88%' }}>Drop it!</span><span style={{ width: '38%' }}>Next song</span></div></Card>
+            <Card className="w2" color="#c35ee8"><h3>Runs from the terminal too</h3><p>See both decks, search songs, type a vibe and open a crowd vote without leaving your shell.</p><img src={asset('terminal.png')} width={993} height={648} loading="lazy" alt="The terminal screen: deck A playing with its tempo and beats left, deck B paused, the crossfader, and a crowd vote with live bars" /></Card>
+            <Card color="var(--b)"><h3>Your music folder</h3><p>MP3, M4A, AAC, WAV, FLAC, OGG, Opus and AIFF, in subfolders too. Song audio never leaves your computer.</p></Card>
+            <Card color="#e8504f"><h3>Headphone cue</h3><p>Hear the next song before the room does, split left and right on one pair with a DJ splitter cable.</p></Card>
+            <Card color="#FBBC04"><h3>Tracks from a prompt</h3><p>Make instrumentals with Google Lyria before your set, using <code>vibedj generate</code>, then mix them live.</p></Card>
+          </div>
+        </section>
+
+        <section id="new">
+          <h2>{`New in v${version}`}</h2>
+          <ul className="news">
+            <li><b>A panel for every move.</b> It shows the AI thinking, the plan on a beat timeline, and a playhead moving through it. Cancel, Go, Stop and Try again are one press away.</li>
+            <li><b>Messages where you can see them.</b> Song loads, votes, errors and a lost connection appear beside the decks, never on top of them.</li>
+            <li><b>Faster Gemini.</b> VibeDJ asks it for a quick answer, so newer models don't run past the time limit.</li>
+            <li><b>Prompt history.</b> Press the up arrow in the prompt box for what you asked before. Drop a song file on the half of the console where you want it.</li>
+          </ul>
+          <p className="note">The full list is in the <a href="https://github.com/chamodshehanka/vibedj/blob/main/CHANGELOG.md">changelog</a>.</p>
+        </section>
+
+        <section id="keys">
+          <h2>Play it like an instrument</h2>
+          <p className="sub">Hold EQ, filter, volume and the crossfader together. Keys go by their position, so any layout works.</p>
+          <Keyboard />
+          <details><summary>All keys as a table</summary>
+      <table><tbody>
+      <tr><th></th><th>Deck A</th><th>Deck B</th></tr>
+      <tr><td>Cue, Play</td><td><kbd>Z</kbd> <kbd>X</kbd></td><td><kbd>N</kbd> <kbd>M</kbd></td></tr>
+      <tr><td>Sync, Loop</td><td><kbd>C</kbd> <kbd>V</kbd></td><td><kbd>,</kbd> <kbd>.</kbd></td></tr>
+      <tr><td>Hot cues 1 to 4</td><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></td><td><kbd>7</kbd> <kbd>8</kbd> <kbd>9</kbd> <kbd>0</kbd></td></tr>
+      <tr><td>High, Mid, Low</td><td><kbd>Q</kbd><kbd>A</kbd> <kbd>W</kbd><kbd>S</kbd> <kbd>E</kbd><kbd>D</kbd></td><td><kbd>U</kbd><kbd>J</kbd> <kbd>I</kbd><kbd>K</kbd> <kbd>O</kbd><kbd>L</kbd></td></tr>
+      <tr><td>Filter, Volume</td><td><kbd>R</kbd><kbd>F</kbd> <kbd>T</kbd><kbd>G</kbd></td><td><kbd>P</kbd><kbd>;</kbd> <kbd>Y</kbd><kbd>H</kbd></td></tr>
+      <tr><td>Mixer</td><td colSpan={2}>Crossfader <kbd>←</kbd> <kbd>→</kbd>, <kbd>Space</kbd> Go, <kbd>Esc</kbd> stop, <kbd>Enter</kbd> auto mix, <kbd>B</kbd> prompt, <kbd>{"\\"}</kbd> library</td></tr>
+      </tbody></table>
+          </details>
+        </section>
+
+        <section id="install">
+          <h2>Install</h2>
+          <Install version={version} />
+          <p className="note">VibeDJ plays the songs in your Music folder and opens the console at http://localhost:4242. Choose another folder, an AI and a theme with <code>vibedj setup</code>. If a Mac blocks a file you downloaded in the browser, run <code>xattr -d com.apple.quarantine ./vibedj</code> once. Songs from Apple Music, Spotify or YouTube won't play, because they are locked.</p>
+          <h3>Already installed?</h3>
+          <Code copy="vibedj update">vibedj update</Code>
+          <p className="note">Quit the running VibeDJ first. Your settings stay. Every version is on the <a href="https://github.com/chamodshehanka/vibedj/releases">Releases page</a>.</p>
+        </section>
+
       <section id="ai">
       <h2>Pick your AI</h2>
       <table><tbody>
@@ -89,28 +110,18 @@ export default function Home() {
       </tbody></table>
       <p className="note">Keys are read from the environment and never saved. Song audio never leaves your computer: only a short text summary of the decks goes to the AI.</p>
       </section>
-      <section id="mcp">
-      <h2>Let an agent DJ</h2>
-      <p className="note" style={{ fontSize: "17px" }}>VibeDJ is also an MCP server. Agents get <code>get_state</code>, <code>list_songs</code>, <code>load_song</code>, <code>run_plan</code>, <code>go</code>, <code>stop</code> and <code>auto_mix</code>. One <code>run_plan</code> call sends a whole timed move, so agents spend few tokens.</p>
-      <pre><span className="c">{"# Claude Code"}</span>{"\nclaude mcp add vibedj -- vibedj mcp\n\n"}<span className="c">{"# Claude Desktop, Antigravity (~/.gemini/config/mcp_config.json), Cursor (~/.cursor/mcp.json)"}</span>{"\n{ \"mcpServers\": { \"vibedj\": { \"command\": \"vibedj\", \"args\": [\"mcp\"] } } }"}</pre>
-      <p className="note">Then ask: "Look at my library and play a 20 minute warm-up set, starting around 120 BPM."</p>
-      </section>
-      <section id="keys">
-      <h2>Keys</h2>
-      <table><tbody>
-      <tr><th></th><th>Deck A</th><th>Deck B</th></tr>
-      <tr><td>Cue, Play</td><td><kbd>Z</kbd> <kbd>X</kbd></td><td><kbd>N</kbd> <kbd>M</kbd></td></tr>
-      <tr><td>Sync, Loop</td><td><kbd>C</kbd> <kbd>V</kbd></td><td><kbd>,</kbd> <kbd>.</kbd></td></tr>
-      <tr><td>Hot cues 1 to 4</td><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></td><td><kbd>7</kbd> <kbd>8</kbd> <kbd>9</kbd> <kbd>0</kbd></td></tr>
-      <tr><td>High, Mid, Low</td><td><kbd>Q</kbd><kbd>A</kbd> <kbd>W</kbd><kbd>S</kbd> <kbd>E</kbd><kbd>D</kbd></td><td><kbd>U</kbd><kbd>J</kbd> <kbd>I</kbd><kbd>K</kbd> <kbd>O</kbd><kbd>L</kbd></td></tr>
-      <tr><td>Filter, Volume</td><td><kbd>R</kbd><kbd>F</kbd> <kbd>T</kbd><kbd>G</kbd></td><td><kbd>P</kbd><kbd>;</kbd> <kbd>Y</kbd><kbd>H</kbd></td></tr>
-      <tr><td>Mixer</td><td colSpan={2}>Crossfader <kbd>←</kbd> <kbd>→</kbd>, <kbd>Space</kbd> Go, <kbd>Esc</kbd> stop, <kbd>Enter</kbd> auto mix, <kbd>B</kbd> prompt, <kbd>{"\\"}</kbd> library</td></tr>
-      </tbody></table>
-      </section>
-      <footer>
-      <span>MIT licensed. Made by <a href="https://github.com/chamodshehanka">Chamod Perera</a>.</span>
-      <a href="https://github.com/chamodshehanka/vibedj">Source on GitHub</a>
-      </footer>
+        <section id="mcp">
+          <h2>Let an agent DJ</h2>
+          <p className="sub">VibeDJ is also an MCP server. An agent can read the decks, search your songs and send a whole timed move in one call, so it spends few tokens.</p>
+          <Code copy="claude mcp add vibedj -- vibedj mcp"><span className="c"># Claude Code</span>{'\nclaude mcp add vibedj -- vibedj mcp'}</Code>
+          <Code copy={'{ "mcpServers": { "vibedj": { "command": "vibedj", "args": ["mcp"] } } }'}><span className="c"># Claude Desktop, Antigravity (~/.gemini/config/mcp_config.json), Cursor (~/.cursor/mcp.json)</span>{'\n{ "mcpServers": { "vibedj": { "command": "vibedj", "args": ["mcp"] } } }'}</Code>
+          <p className="note">Then ask: "Look at my library and play a 20 minute warm-up set, starting around 120 BPM."</p>
+        </section>
+
+        <footer>
+          <span>MIT licensed. Made by <a href="https://github.com/chamodshehanka">Chamod Perera</a>.</span>
+          <a href="https://github.com/chamodshehanka/vibedj">Source on GitHub</a>
+        </footer>
       </div>
     </>
   );

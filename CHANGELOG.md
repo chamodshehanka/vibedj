@@ -4,6 +4,10 @@ VibeDJ uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. Before
 
 ## Unreleased
 
+- The console has a panel for every move: the AI's progress with a timer, the plan on a beat timeline with a playhead, Cancel, Go, Stop and Try again, ideas, and what you asked earlier. Auto mix and moves from agents show there too. It sits beside the decks and can be hidden.
+- Messages for song loads, votes, stage messages, errors and a lost connection. The console connects again by itself when VibeDJ is back.
+- The up arrow in the prompt box brings back earlier prompts, Esc cancels a request or Auto mix, and dropping a song shows which deck it will land on.
+- A new website, with a live example of a prompt, a keyboard you can press and install steps for your system.
 - Gemini plans moves faster: VibeDJ now asks it for little thinking and leaves room for a full answer. Before, newer Gemini models could run past the 45 second limit.
 - When an AI takes too long, the message says so in plain words.
 

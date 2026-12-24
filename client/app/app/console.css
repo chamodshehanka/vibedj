@@ -21,7 +21,7 @@ main{position:relative;overflow:hidden}
 canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:0}
 #wait{position:absolute;inset:0;display:grid;place-items:center;margin:0;padding:24px;text-align:center;color:var(--dim)}
 footer{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:8px 16px 12px}
-#ask{display:flex;gap:8px;flex:1 1 min(640px,100%)}#vibe{flex:1 1 0;height:44px;padding:0 14px;border:1px solid #77777d;border-radius:6px;background:#161618}#vibe::placeholder{color:#a5a39e;opacity:1}#send{background:#f3f2ef;color:#111;min-width:72px}#send:hover{background:#fff}
+#ask{display:flex;gap:8px;flex:1 1 min(640px,100%)}#vibe{width:100%;height:44px;padding:0 14px;border:1px solid #77777d;border-radius:6px;background:#161618}#vibe::placeholder{color:#a5a39e;opacity:1}#send{background:#f3f2ef;color:#111;min-width:72px}#send:hover{background:#fff}
 #crowdbtn{background:#7b3fe4;color:#fff}#crowdbtn:hover{background:#8f55f0}#go{background:#1f9d4c;min-width:84px;font-size:18px}#go:hover{background:#25b558}#stop{background:#b3261e}[hidden]{display:none!important}button:disabled{opacity:.5;cursor:default}
 #chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}#chips button{flex:none}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -49,3 +49,25 @@ dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 16px;margin:0 0
 [data-mode=light] #views [aria-pressed=true]{background:#202124;color:#fff}[data-mode=light] :focus-visible{outline-color:#1a73e8}
 [data-mode=light] dialog,[data-mode=light] #lib{background:var(--panel);color:var(--ink)}[data-mode=light] .tip,[data-mode=light] dd,[data-mode=light] .keys th,[data-mode=light] .num,[data-mode=light] .chk{color:#3c4043}
 [data-mode=light] kbd{background:#fff;border-color:#9aa0a6}[data-mode=light] .row{border-color:#dadce0}
+
+/* Progress, toasts and the prompt bar */
+body{position:relative;grid-template-columns:minmax(0,1fr) auto}header,footer{grid-column:1/-1}main{grid-column:1}
+#hud{grid-column:2;grid-row:2;width:320px;padding:4px 16px 10px 4px;overflow-y:auto;scrollbar-width:thin;display:flex;flex-direction:column;gap:10px}
+#toasts{display:grid;gap:8px}#toasts:empty{display:none}
+#hud h2{margin:0;font-size:15px;font-weight:600;color:var(--dim)}#fold{align-self:flex-end;min-height:30px;padding:0 10px;font-size:14px;background:none;color:var(--dim)}#fold:hover{color:var(--ink)}
+.calm{display:grid;gap:8px}.ideas{display:grid;gap:6px}#hud .ideas button{justify-content:flex-start;text-align:left;white-space:normal;padding:9px 12px;border-radius:10px;font-weight:500;line-height:1.3;border:1px solid color-mix(in srgb,var(--ink) 14%,transparent);background:color-mix(in srgb,var(--panel) 90%,transparent)}#hud .ideas button:hover{border-color:color-mix(in srgb,var(--a) 70%,transparent)}
+.calm ul{list-style:none;margin:0;padding:0;display:grid}.calm li button{width:100%;display:grid;justify-items:start;justify-content:start;gap:0;padding:7px 4px;min-height:0;background:none;border-radius:6px;border-bottom:1px solid color-mix(in srgb,var(--ink) 12%,transparent);text-align:left;font-weight:500;white-space:normal}#hud .calm li button:not(:disabled):hover{background:color-mix(in srgb,var(--ink) 7%,transparent)}.calm li button:disabled{opacity:1}.calm li span{overflow-wrap:anywhere}.calm small{color:var(--dim);font-size:13px}
+/* Hidden, or on a narrow window: only the move in progress and new messages, over the console's edge. */
+#hud:not(.open){width:min(300px,calc(100% - 20px));position:absolute;right:0;top:0;grid-column:1/-1;pointer-events:none;overflow:visible}#hud:not(.open)>*{pointer-events:auto}#hud:not(.open) .calm{display:none}
+#hud:not(.open) .job{padding:9px 12px 10px}#hud:not(.open) .job .ask,#hud:not(.open)  .job:not(.s-asking) .stages,#hud:not(.open) .job .stages li:not(.live){display:none}#hud:not(.open) .job .acts{margin-top:6px}#hud:not(.open) .job .acts button{min-height:32px}
+@media(max-width:1099px){#hud,#hud:not(.open){width:min(300px,calc(100% - 20px));position:absolute;right:0;top:0;grid-column:1/-1;pointer-events:none;overflow:visible}#hud>*{pointer-events:auto}#hud .calm,#fold{display:none}#hud .job{padding:9px 12px 10px}#hud .job .ask,#hud  .job:not(.s-asking) .stages,#hud .job .stages li:not(.live){display:none}#hud .job .acts{margin-top:6px}#hud .job .acts button{min-height:32px}}
+@property --turn{syntax:"<angle>";inherits:false;initial-value:0deg}
+.beam{position:relative;flex:1 1 0;border-radius:8px;padding:1px;display:flex;isolation:isolate}
+.beam::before{content:"";position:absolute;inset:-1px;border-radius:8px;z-index:-1;opacity:0;transition:opacity .25s;background:conic-gradient(from var(--turn),transparent 0 55%,var(--a) 72%,var(--b) 90%,transparent)}
+.beam:focus-within::before{opacity:.7}[data-busy=asking] .beam::before{opacity:1;animation:vturn 1.4s linear infinite}
+@keyframes vturn{to{--turn:360deg}}
+.beam #vibe:focus-visible{outline:2px solid color-mix(in srgb,var(--ink) 70%,transparent);outline-offset:0}
+#chips button{border:1px solid transparent;transition:border-color .15s,background .15s,transform .1s}#chips button:not(:disabled):hover{border-color:color-mix(in srgb,var(--a) 60%,transparent)}button:not(:disabled):active{transform:translateY(1px)}
+#drops{position:absolute;inset:0;z-index:3;display:none;grid-template-columns:1fr 1fr;pointer-events:none}#drops p{margin:10px;border-radius:14px;border:2px dashed color-mix(in srgb,var(--ink) 40%,transparent);display:grid;place-items:center;font-size:24px;font-weight:700;background:color-mix(in srgb,var(--bg) 70%,transparent);color:var(--dim)}
+[data-drop=a] #drops,[data-drop=b] #drops{display:grid}[data-drop=a] #drops p:first-child{border-color:var(--a);color:var(--ink);background:color-mix(in srgb,var(--a) 30%,var(--bg))}[data-drop=b] #drops p:last-child{border-color:var(--b);color:var(--ink);background:color-mix(in srgb,var(--b) 30%,var(--bg))}
+.row{transition:background .15s}.row:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}

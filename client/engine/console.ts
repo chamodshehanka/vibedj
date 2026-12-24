@@ -4,6 +4,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import * as AU from './audio';
 import { clean, RULES, findDrops, digits } from './brain';
+import { bus, lasts } from './bus';
 import { THEMES, applyCss, current } from './themes';
 import type { CrowdPoll, StageMsg } from './stage-feed';
 import type { VisualChoice } from './visuals';
@@ -131,12 +132,15 @@ function sync(k: Deck, bars?: boolean): boolean {
 async function autoMix() {
   await awake();
   if (plan) stopPlan();
-  if (S.auto) { S.auto = null; say('Auto mix stopped. You have every control.'); dirty = true; return; }
+  if (S.auto) { endAuto('stopped', 'You have every control.'); say('Auto mix stopped. You have every control.'); dirty = true; return; }
   const from = S.a.on && !S.b.on ? S.a : S.b.on && !S.a.on ? S.b : S.xf <= 0.5 ? S.a : S.b, to = from === S.a ? S.b : S.a;
   if (!from.on) await setOn(from, true);
   S.xf = from === S.a ? 0 : 1; from.low = 0.5; to.low = 0; to.vol = Math.max(to.vol, 0.85);
   AU.apply(S); if (!to.on) await setOn(to, true); const ok = sync(to, true);
   const auto: AutoMix = { from, to, t0: clock(), own: new Set(['xf', 'la', 'lb']) }; S.auto = auto;
+  const low = (d: DeckId) => (d + '.low') as ControlKey;
+  const steps: Step[] = [{ do: 'play', deck: to.d, beat: 0 }, { do: 'set', key: 'xf', to: to === S.b ? 1 : 0, beat: 0, over: 32 }, { do: 'set', key: low(from.d), to: 0, beat: 16, over: 0 }, { do: 'set', key: low(to.d), to: 0.5, beat: 16, over: 0 }, { do: 'pause', deck: from.d, beat: 32 }];
+  autoJob = bus.start({ who: 'Auto mix', text: 'Blend into deck ' + to.d.toUpperCase(), stage: 'playing', say: ok ? '8 bars, with a bass swap halfway.' : 'The tempos are more than 8% apart, so the beats will not line up.', steps, beats: 32, stop: () => void autoMix() });
   say(ok ? 'Auto mix: 8 bars, bass swaps halfway. Touch a moving control to take it back.' : 'Auto mix without beat sync: the tempos are more than 8% apart.');
   AU.apply(S); dirty = true;
 }
@@ -145,7 +149,7 @@ const autoName = (id: string) => ({ 'a.low': 'la', 'b.low': 'lb' } as Record<str
 /** The DJ touched a control: take it back from the running plan or auto mix. */
 const grab = (id: string) => {
   if (plan) { plan.taken.add(id); ramps.delete(id as ControlKey); }
-  if (S.auto && S.auto.own.delete(autoName(id)) && !S.auto.own.size) { S.auto = null; say('You have every control.'); }
+  if (S.auto && S.auto.own.delete(autoName(id)) && !S.auto.own.size) { endAuto('stopped', 'You have every control.'); say('You have every control.'); }
 };
 const owned = (id: string) => ramps.has(id as ControlKey) || !!(S.auto && S.auto.own.has(autoName(id)));
 
@@ -162,9 +166,16 @@ const write = (key: ControlKey, v: number) => {
 /** The deck the room is mostly hearing, or null when nothing plays. */
 const lead = (): Deck | null => { const A = S.a.on, B = S.b.on; return A && B ? (S.xf <= 0.5 ? S.a : S.b) : A ? S.a : B ? S.b : null; };
 function showPlan() { $('go').hidden = !(plan && !plan.run); $('stop').hidden = !plan; }
-function stopPlan(msg?: string) { plan = null; ramps.clear(); showPlan(); if (msg) say(msg); dirty = true; }
-async function arm(p: Plan) {
-  if (S.auto) S.auto = null; ramps.clear();
+/** The job on the progress card that the plan, or Auto mix, belongs to. */
+let planJob = 0, autoJob = 0;
+bus.beat = () => (S.auto ? clamp((clock() - S.auto.t0) * bpm(S.auto.from) / 60 / 32) * 32 : plan && plan.run ? plan.beat : 0);
+function endAuto(stage: 'done' | 'stopped', words: string) { S.auto = null; bus.update(autoJob, { stage, say: words }); autoJob = 0; }
+function stopPlan(msg?: string, stage: 'done' | 'stopped' = 'stopped') {
+  if (plan) bus.update(planJob, { stage, say: msg || 'Stopped. You have every control.' });
+  plan = null; ramps.clear(); showPlan(); if (msg) say(msg); dirty = true; }
+async function arm(p: Plan, job = 0) {
+  if (S.auto) endAuto('stopped', 'A new plan took over.'); if (plan) stopPlan(undefined, 'stopped'); ramps.clear(); planJob = job;
+  bus.update(job, { stage: p.steps.length ? 'ready' : 'done', say: p.say, steps: p.steps, beats: lasts(p.steps), go: () => void go(true), stop: () => stopPlan('Stopped. You have every control.') });
   plan = p.steps.length ? { ...p, i: 0, beat: 0, run: false, taken: new Set(), bpm: 120, ct: 0 } : null; showPlan();
   if (plan && !plan.wait) await go(false);
 }
@@ -173,7 +184,7 @@ async function go(byHand: boolean) {
   if (!plan || plan.run) return; const p = plan; await awake(); if (plan !== p) return;
   const m = lead(), ct = clock(), g = byHand ? 1 : 4; p.bpm = bpm(m || S.a); let wait = 0.05 * p.bpm / 60;
   if (m) { m.pos = fresh(m); const b = beatAt(m); wait = Math.ceil((b + 0.08) / g) * g - b; }
-  p.beat = -wait; p.ct = ct; p.run = true; showPlan(); dirty = true;
+  p.beat = -wait; p.ct = ct; p.run = true; bus.update(planJob, { stage: 'playing' }); showPlan(); dirty = true;
 }
 /** Run one step. t is the audio time it should have run at, so late steps catch up. */
 function move(p: Running, s: Step, t: number) {
@@ -204,7 +215,7 @@ function runPlan(p: Running) {
   hush = false;
   for (const [key, q] of ramps) { const u = clamp((p.beat - q.b) / q.n); write(key, q.from + (q.to - q.from) * u); if (u >= 1) ramps.delete(key); }
   AU.apply(S);
-  if (p.i >= p.steps.length && !ramps.size) { const l = lead(); stopPlan('Done. ' + (l ? 'Deck ' + l.d.toUpperCase() + ' is leading. What next?' : 'Nothing is playing now.')); }
+  if (p.i >= p.steps.length && !ramps.size) { const l = lead(); stopPlan('Done. ' + (l ? 'Deck ' + l.d.toUpperCase() + ' is leading. What next?' : 'Nothing is playing now.'), 'done'); }
 }
 /** What the AI sees: a short summary of both decks. */
 function facts() {
@@ -254,8 +265,10 @@ void (async () => {
         plan: (text, signal) => api<{ plan: unknown }>('/api/plan', { provider: sel.value, state: facts(), request: text, past: past.slice(-4) }, signal).then((r) => r.plan),
       };
       brain = b;
-      const hint = () => { $<HTMLInputElement>('vibe').placeholder = 'Tell ' + b.label() + ' the vibe'; }; sel.addEventListener('change', hint);
-      hint();
+      // Ideas take turns in the empty prompt box, and hold still while the DJ is in it.
+      const ideas = ['build tension for 16 beats, then drop into deck B', 'slow, dreamy blend into the other deck', 'cut the bass, then bring it back on the drop', 'get a drop ready on my go'], v = $<HTMLInputElement>('vibe'); let turn = -1;
+      const hint = () => { v.placeholder = turn < 0 ? 'Tell ' + b.label() + ' the vibe' : 'Try: ' + ideas[turn]; }; sel.addEventListener('change', () => { turn = -1; hint(); });
+      hint(); if (!still) setInterval(() => { if (v.value || document.activeElement === v || document.hidden) return; turn = turn + 1 >= ideas.length ? -1 : turn + 1; hint(); }, 6000);
     } catch { noAI('The VibeDJ server is not answering'); }
     return;
   }
@@ -268,34 +281,52 @@ void (async () => {
   } catch { brain = null; }
   if (!brain) noAI('AI prompts work when you run vibedj on your computer. Mixing works here.');
 })();
+/** Gives up on the AI's answer. Whatever is playing carries on. */
+function cancelAsk() {
+  if (!asking) return; asking.abort(); asking = null; $('send').textContent = 'Send';
+  const j = bus.job(); if (j && j.stage === 'asking') bus.update(j.id, { stage: 'stopped', say: 'Cancelled. Nothing was changed.' });
+  say('Cancelled. Nothing was changed.');
+}
 async function ask(text: string) {
   text = text.trim(); if (!text) return;
   if (/^(go|now|drop it)[.!]*$/i.test(text) && plan && !plan.run) { void go(true); return; }
   if (/^stop[.!]*$/i.test(text)) { stopPlan('Stopped. You have every control.'); return; }
   const shout = /^(?:screen|stage)\s*:\s*([\s\S]+)$/i.exec(text);
-  if (shout) { toStage({ kind: 'shout', text: shout[1].trim().slice(0, 140) }); say('On the stage screen: ' + shout[1].trim().slice(0, 140)); return; }
+  if (shout) { bus.toast({ id: 'stage', kind: 'ok', title: 'On the stage screen', text: shout[1].trim().slice(0, 140) }); toStage({ kind: 'shout', text: shout[1].trim().slice(0, 140) }); say('On the stage screen: ' + shout[1].trim().slice(0, 140)); return; }
   const look = /^visuals?\s*:?\s*(lasers?|tunnel|core|city|symbols|auto|off)$/i.exec(text);
-  if (look) { visualNow = look[1].toLowerCase().replace(/^laser$/, 'lasers') as VisualChoice; sendStage(); say('Stage visuals: ' + visualNow + '.'); return; }
+  if (look) { visualNow = look[1].toLowerCase().replace(/^laser$/, 'lasers') as VisualChoice; bus.toast({ id: 'stage', kind: 'ok', title: 'Stage visuals: ' + visualNow }); sendStage(); say('Stage visuals: ' + visualNow + '.'); return; }
   if (/^(?:screen|stage)\s*:?\s*clear$/i.test(text)) { toStage({ kind: 'shout', text: '' }); say('Stage message cleared.'); return; }
-  if (!brain) { say('No AI is set up. Start a message with screen: to show it on the stage screen.'); return; }
+  if (!brain) { bus.toast({ id: 'ai', kind: 'warn', title: 'No AI is set up', text: LOCAL ? 'Set a key such as GEMINI_API_KEY, then restart vibedj. Auto mix works without one.' : 'Prompts work when you run vibedj on your computer. Auto mix works here.', action: { label: 'Auto mix', run: () => void autoMix() } }); say('No AI is set up. Start a message with screen: to show it on the stage screen.'); return; }
   void awake(); if (asking) asking.abort();
   const ac = asking = new AbortController(), who = brain.label(); $('send').textContent = 'Wait'; say(who + ' is planning the move.');
+  const job = bus.start({ who, text, stage: 'asking', cancel: () => cancelAsk(), retry: () => void ask(text) }), t0 = performance.now();
   try {
     const raw = await brain.plan(text, ac.signal);
     if (ac !== asking) return; const p = clean(raw); past.push({ dj: text.slice(0, 200), you: p.say });
-    await arm(p);
+    bus.update(job, { took: performance.now() - t0 });
+    await arm(p, job);
     const waiting = plan as Running | null;
     say((p.say || (p.steps.length ? 'On it.' : 'Nothing to change.')) + (waiting && !waiting.run ? ' Press Go (space bar) on the beat.' : ''));
   } catch (err) {
     if (ac !== asking) return;
     const e = err as ApiError | undefined;
-    say(e && e.code === 'not_granted' ? who + ' needs your permission to plan moves. Send it again and allow it.'
+    const words = e && e.code === 'not_granted' ? who + ' needs your permission to plan moves. Send it again and allow it.'
       : e && (e.code === 'rate_limited' || e.status === 429) ? who + ' is at its limit for now. Try again soon, or use Auto mix.'
       : e && (e.status === 503 || e.status === 504) ? e.message
-      : who + ' could not plan that one. ' + (e && e.status ? 'The provider said: ' + String(e.message).slice(0, 140) : 'Try saying it another way.'));
+      : who + ' could not plan that one. ' + (e && e.status ? 'The provider said: ' + String(e.message).slice(0, 140) : 'Try saying it another way.');
+    say(words); bus.update(job, { stage: 'failed', error: words });
   } finally { if (ac === asking) { asking = null; $('send').textContent = 'Send'; } }
 }
-$('ask').addEventListener('submit', (e) => { e.preventDefault(); const v = $<HTMLInputElement>('vibe'), t = v.value; v.value = ''; void ask(t); });
+$('ask').addEventListener('submit', (e) => { e.preventDefault(); const v = $<HTMLInputElement>('vibe'), t = v.value.trim(); v.value = ''; if (t && t !== typed[typed.length - 1]) typed.push(t); at = typed.length; void ask(t); });
+/** Up and Down go through what was typed before, as in a terminal. */
+const typed: string[] = []; let at = 0;
+$('vibe').addEventListener('keydown', (e) => {
+  const v = e.currentTarget as HTMLInputElement;
+  if (e.key === 'Escape') { if (asking) cancelAsk(); canvas.focus({ preventScroll: true }); return; }
+  if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown' || !typed.length) return;
+  e.preventDefault(); at = Math.max(0, Math.min(typed.length, at + (e.key === 'ArrowUp' ? -1 : 1))); v.value = typed[at] || '';
+  requestAnimationFrame(() => v.setSelectionRange(v.value.length, v.value.length));
+});
 $('chips').addEventListener('click', (e) => { const p = (e.target as HTMLElement).dataset.p; if (p) void ask(p); });
 $('go').onclick = () => void go(true); $('stop').onclick = () => stopPlan('Stopped. You have every control.');
 
@@ -358,12 +389,16 @@ function unpackMap(m: SavedAnalysis['map']): WaveMap {
 }
 /** Counts loads per deck, so a slow load that finishes after a newer one is dropped. */
 const loading: Record<DeckId, number> = { a: 0, b: 0 };
+function busyDeck(k: Deck) {
+  const D = k.d.toUpperCase(); say('Deck ' + D + ' is playing. Pause it first, or load onto the other deck.');
+  bus.toast({ id: 'load-' + k.d, kind: 'warn', title: 'Deck ' + D + ' is playing', text: 'Pause it first, or load onto the other deck.' });
+}
 interface AudioFile { name: string; arrayBuffer(): Promise<ArrayBuffer> }
 async function load(k: Deck, file: AudioFile | undefined, from?: LibrarySong, saved?: SavedAnalysis | null): Promise<boolean> {
   if (!file) return false;
-  if (k.on) { say('Deck ' + k.d.toUpperCase() + ' is playing. Pause it first, or load onto the other deck.'); return false; }
+  if (k.on) { busyDeck(k); return false; }
   const D = k.d.toUpperCase(), mine = ++loading[k.d];
-  say('Reading ' + file.name + '.');
+  const tid = 'load-' + k.d; say('Reading ' + file.name + '.'); bus.toast({ id: tid, kind: 'busy', title: file.name, text: 'Reading the song for deck ' + D });
   try {
     await awake();
     const ctx = AU.ctx; if (!ctx) throw Error('no audio');
@@ -379,9 +414,9 @@ async function load(k: Deck, file: AudioFile | undefined, from?: LibrarySong, sa
         if (Math.abs(map.n / map.rate - duration) < 1) a = { job: 0, L, R, beat: { bpm: saved.bpm, first: saved.first, sure: saved.sure !== false }, map, drops: saved.drops || [], cached: true };
       } catch { a = null; }
     }
-    if (!a) { say('Finding the beat in ' + file.name + '. You can keep mixing.'); a = await analyse(L, R, sr); if (a.error) throw Error(a.error); }
-    if (mine !== loading[k.d] || k.on) return false; // Another song was asked for meanwhile, or the deck started playing.
-    if (S.auto && (S.auto.from === k || S.auto.to === k)) S.auto = null; if (plan) stopPlan();
+    if (!a) { bus.toast({ id: tid, kind: 'busy', title: file.name, text: 'Finding the beat and the drops. You can keep mixing.' }); say('Finding the beat in ' + file.name + '. You can keep mixing.'); a = await analyse(L, R, sr); if (a.error) throw Error(a.error); }
+    if (mine !== loading[k.d]) return false; if (k.on) { busyDeck(k); return false; } // Another song was asked for meanwhile, or the deck started playing.
+    if (S.auto && (S.auto.from === k || S.auto.to === k)) endAuto('stopped', 'A new song was loaded.'); if (plan) stopPlan();
     const known = from && from.bpm && Math.abs(from.bpm / a.beat.bpm - 1) < 0.2 ? from.bpm : a.beat.bpm;
     if (AU.chan[k.d]) send(k, { free: true }); // Let the old song go before handing over the new one.
     adopt(k, { L: a.L, R: a.R, len, sr, bpm: known, first: a.beat.first, wrap: false, map: a.map, drops: a.drops }, file.name.replace(/\.[^.]+$/, ''));
@@ -392,17 +427,18 @@ async function load(k: Deck, file: AudioFile | undefined, from?: LibrarySong, sa
     }
     k.synced = false; setTempo(k, 0); const guess = k.tags[2] === 'drop' ? ' Pad 3 is my best guess at the drop.' : '';
     say('Deck ' + D + ' is ready at ' + known + ' BPM.' + guess + (a.beat.sure ? '' : ' The beat is hard to hear, so check the BPM.'));
+    bus.toast({ id: tid, kind: a.beat.sure ? 'ok' : 'warn', title: 'Deck ' + D + ' is ready', text: k.name + ', ' + known + ' BPM' + (guess ? '. Drop on pad 3.' : '.') + (a.beat.sure ? '' : ' The beat is hard to hear, so check the BPM.') });
     return true;
-  } catch { if (mine === loading[k.d]) say('Could not load ' + file.name + '. Use an unprotected MP3, M4A or WAV file longer than 5 seconds.'); return false; }
+  } catch { if (mine === loading[k.d]) bus.toast({ id: tid, kind: 'error', title: 'Could not load ' + file.name, text: 'Use an unprotected MP3, M4A or WAV file longer than 5 seconds.' }); if (mine === loading[k.d]) say('Could not load ' + file.name + '. Use an unprotected MP3, M4A or WAV file longer than 5 seconds.'); return false; }
 }
 async function fromLibrary(k: Deck, song: LibrarySong): Promise<boolean> {
-  if (k.on) { say('Deck ' + k.d.toUpperCase() + ' is playing. Pause it first, or load onto the other deck.'); return false; }
-  const name = (song.artist ? song.artist + ' - ' : '') + song.title; say('Loading ' + name + ' onto deck ' + k.d.toUpperCase() + '.');
+  if (k.on) { busyDeck(k); return false; }
+  const name = (song.artist ? song.artist + ' - ' : '') + song.title; say('Loading ' + name + ' onto deck ' + k.d.toUpperCase() + '.'); bus.toast({ id: 'load-' + k.d, kind: 'busy', title: name, text: 'Loading onto deck ' + k.d.toUpperCase() });
   try {
     const [r, saved] = await Promise.all([fetch('/api/song/' + encodeURIComponent(song.id)), api<SavedAnalysis>('/api/analysis/' + encodeURIComponent(song.id)).catch(() => null)]);
     if (!r.ok) throw Error(); const buf = await r.arrayBuffer();
     return load(k, { name, arrayBuffer: async () => buf }, song, saved);
-  } catch { say('Could not read ' + name + ' from the music folder.'); return false; }
+  } catch { bus.toast({ id: 'load-' + k.d, kind: 'error', title: 'Could not read ' + name, text: 'Is VibeDJ still running, and the song still in the folder?' }); say('Could not read ' + name + ' from the music folder.'); return false; }
 }
 for (const d of DECKS) {
   $('f' + d).addEventListener('change', (e) => { const f = e.target as HTMLInputElement; void load(S[d], f.files?.[0]); f.value = ''; });
@@ -414,8 +450,11 @@ for (const d of DECKS) {
     } else f.value = String(k.song.bpm);
   });
 }
-addEventListener('dragover', (e) => e.preventDefault());
-addEventListener('drop', (e) => { e.preventDefault(); void load(e.clientX < innerWidth / 2 ? S.a : S.b, e.dataTransfer?.files[0]); });
+const dropAt = (e: DragEvent) => (e.clientX < innerWidth / 2 ? 'a' : 'b');
+const dropMark = (v: DeckId | '') => { document.documentElement.dataset.drop = v; };
+addEventListener('dragover', (e) => { e.preventDefault(); if (e.dataTransfer?.types.includes('Files')) dropMark(dropAt(e)); });
+addEventListener('dragleave', (e) => { if (!e.relatedTarget) dropMark(''); });
+addEventListener('drop', (e) => { e.preventDefault(); dropMark(''); void load(S[dropAt(e)], e.dataTransfer?.files[0]); });
 
 /* ---------- scene ---------- */
 const canvas = $<HTMLCanvasElement>('c'); let gl: T.WebGLRenderer;
@@ -780,6 +819,8 @@ addEventListener('keydown', (e) => {
   if (c === 'Space') { e.preventDefault(); if (plan && !plan.run) void go(true); else say(plan ? 'A plan is already running. Esc stops it.' : 'Nothing is waiting for Go. Ask for a move "on my go" first.'); return; }
   if (c === 'Enter') { e.preventDefault(); void autoMix(); return; }
   if (c === 'Escape' && !$('lib').hidden) { toggleLib(false); return; }
+  if (c === 'Escape' && asking) { cancelAsk(); return; }
+  if (c === 'Escape' && S.auto) { void autoMix(); return; }
   if (c === 'Escape' && plan) { stopPlan('Stopped. You have every control.'); return; }
   if (c === 'ArrowDown') { e.preventDefault(); grab('xf'); nudge('xf', 0.5); return; }
   if (c === 'Backslash' && LOCAL) { e.preventDefault(); toggleLib(); return; }
@@ -843,14 +884,14 @@ if (LOCAL) {
   $('libbtn').hidden = false; $('libbtn').onclick = () => toggleLib(); $('lclose').onclick = () => toggleLib(false); $('lrescan').onclick = () => void getSongs(true);
   $('lq').addEventListener('input', drawLib); $('lmatch').addEventListener('change', drawLib);
   $('lq').addEventListener('keydown', (e) => { if (e.key === 'Escape') toggleLib(false); });
-  const ev = new EventSource('/api/events');
-  ev.onmessage = async (m: MessageEvent<string>) => {
+  let lost = false, ev: EventSource;
+  const heard = async (m: MessageEvent<string>) => {
     let c: AgentCmd; try { c = JSON.parse(m.data) as AgentCmd; } catch { return; }
     if (c.t === 'crowd') { crowdEvent(c); return; }
     const ack = (ok: boolean, msg: string) => { api('/api/ack', { cid: c.cid, ok, msg }).catch(() => {}); };
     if (c.t === 'plan') {
       const p = clean(c.plan); if (!p.steps.length) return ack(false, 'The plan had no steps the console could use.');
-      await arm(p); const w = plan as Running | null, waits = !!(w && !w.run);
+      await arm(p, bus.start({ who: 'Your agent', text: p.say || 'A move from your agent', stage: 'ready' })); const w = plan as Running | null, waits = !!(w && !w.run);
       say((p.say || 'Your agent sent a move.') + (waits ? ' Press Go (space bar) on the beat.' : ''));
       ack(true, waits ? 'Ready. The DJ presses Go to fire it.' : 'Running ' + p.steps.length + ' steps.');
     }
@@ -867,6 +908,16 @@ if (LOCAL) {
     if (c.t === 'stop') { stopPlan('Your agent stopped the plan. You have every control.'); ack(true, 'Stopped.'); }
     if (c.t === 'automix') { void autoMix(); ack(true, 'Auto mix started.'); }
   };
+  // The server can stop while a song plays. Say so, and connect again when it is back.
+  const listen = () => {
+    ev = new EventSource('/api/events'); ev.onmessage = (m) => void heard(m);
+    ev.onopen = () => { if (lost) { lost = false; bus.toast({ id: 'link', kind: 'ok', title: 'Connected again', text: 'If you updated VibeDJ, reload this page between songs.' }); } };
+    ev.onerror = () => {
+      if (!lost) { lost = true; bus.toast({ id: 'link', kind: 'error', title: 'VibeDJ stopped in the terminal', text: 'Your songs keep playing. The library, AI and voting come back when you start vibedj again.', ms: 0 }); }
+      if (ev.readyState === EventSource.CLOSED) setTimeout(listen, 2000);
+    };
+  };
+  listen();
   setInterval(() => { if (document.visibilityState !== 'hidden' || S.a.on || S.b.on) api('/api/state', facts()).catch(() => {}); }, 1500);
 }
 
@@ -886,8 +937,9 @@ function crowdEvent(c: Extract<AgentCmd, { t: 'crowd' }>) {
   showCrowd();
   if (c.final && c.poll) {
     const w = c.poll.winner, total = c.poll.counts.reduce((a, b) => a + b, 0);
-    if (w < 0) { say('Nobody voted. Try again, or keep mixing.'); return; }
+    if (w < 0) { bus.toast({ id: 'vote', kind: 'info', title: 'Nobody voted' }); say('Nobody voted. Try again, or keep mixing.'); return; }
     const pick = CROWD.find((o) => o.label === c.poll!.labels[w]);
+    bus.toast({ id: 'vote', kind: 'ok', title: 'The crowd picked: ' + c.poll.labels[w], text: c.poll.counts[w] + ' of ' + total + (total === 1 ? ' vote' : ' votes') });
     say('The crowd picked ' + c.poll.labels[w] + ' (' + c.poll.counts[w] + ' of ' + total + ' votes).' + (brain && pick ? ' Planning it now.' : ''));
     if (brain && pick) setTimeout(() => void ask(pick.prompt), 600);
   }
@@ -911,8 +963,8 @@ if (LOCAL) {
       try {
         if (crowdPoll && crowdPoll.running) { await api('/api/crowd/close', {}); return; }
         crowdPoll = await api<CrowdPoll>('/api/crowd/poll', { labels: CROWD.map((o) => o.label), seconds: 45 });
-        showCrowd(); say('Vote open for 45 seconds. The stage screen shows the QR code.' + (crowdUrl ? ' Phones open ' + crowdUrl : ''));
-      } catch (e) { say('Could not start the vote: ' + String((e as Error).message)); }
+        showCrowd(); bus.toast({ id: 'vote', kind: 'info', title: 'Vote open for 45 seconds', text: 'The stage screen shows the QR code.' }); say('Vote open for 45 seconds. The stage screen shows the QR code.' + (crowdUrl ? ' Phones open ' + crowdUrl : ''));
+      } catch (e) { bus.toast({ id: 'vote', kind: 'error', title: 'Could not start the vote', text: String((e as Error).message) }); say('Could not start the vote: ' + String((e as Error).message)); }
     };
   }).catch(() => {});
 }
@@ -971,7 +1023,7 @@ function tick(now: number) {
     const A = S.auto, f = A.from, t = A.to;
     const p = clamp((clock() - A.t0) * bpm(f) / 60 / 32), e = p * p * (3 - 2 * p), sw = clamp((p - 0.47) * 16);
     if (A.own.has('xf')) S.xf = f.d === 'a' ? e : 1 - e; if (A.own.has('l' + f.d)) f.low = 0.5 * (1 - sw); if (A.own.has('l' + t.d)) t.low = 0.5 * sw;
-    if (p >= 1) { S.auto = null; void setOn(f, false); f.low = 0.5; say('Mix done. Deck ' + t.d.toUpperCase() + ' is playing, deck ' + f.d.toUpperCase() + ' is free.'); }
+    if (p >= 1) { endAuto('done', 'Deck ' + t.d.toUpperCase() + ' is playing. Deck ' + f.d.toUpperCase() + ' is free.'); void setOn(f, false); f.low = 0.5; say('Mix done. Deck ' + t.d.toUpperCase() + ' is playing, deck ' + f.d.toUpperCase() + ' is free.'); }
     AU.apply(S); busy = true;
   }
   if (plan && plan.run) { runPlan(plan); busy = true; }
@@ -990,4 +1042,4 @@ function tick(now: number) {
 ink(); $('wait').hidden = true; $('dh').setAttribute('autofocus', ''); requestAnimationFrame(tick);
 if (document.fonts) Promise.all(['600', '700'].map((w) => document.fonts.load(w + ' 40px "Saira Semi Condensed"'))).then(ink, () => {});
 /** For tests and debugging in the browser console. */
-window.__dj = { analyse, loading, arm, go, clean, facts, ask, plan: () => plan, fresh, S, V, cam, AU, load, hits, T };
+window.__dj = { bus, analyse, loading, arm, go, clean, facts, ask, plan: () => plan, fresh, S, V, cam, AU, load, hits, T };

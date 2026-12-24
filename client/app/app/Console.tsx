@@ -3,6 +3,7 @@
 // 60 times a second, so it works on the elements directly instead of through React state.
 'use client';
 import { useEffect } from 'react';
+import { Hud } from './Hud';
 
 export function Console() {
   useEffect(() => { void import('../../engine/console'); }, []);
@@ -13,9 +14,10 @@ export function Console() {
       <div className="mid"><h1>VibeDJ</h1><button id="libbtn" hidden>Library</button></div>
       <section className="deck" id="db" aria-label="Deck B song"><label className="btn"><input type="file" id="fb" accept="audio/*,.mp3,.m4a,.wav,.flac,.ogg" />Load song B</label><p id="nb">Demo loop two</p><label className="bpm">BPM <input id="bb" type="number" min="50" max="220" step="0.01" defaultValue="124" /></label></section>
       </header>
-      <main><p id="wait">Setting up the console</p><canvas id="c" tabIndex={0} aria-label="3D DJ console. Open Controls for keyboard keys."></canvas></main>
+      <main><p id="wait">Setting up the console</p><canvas id="c" tabIndex={0} aria-label="3D DJ console. Open Controls for keyboard keys."></canvas><div id="drops" aria-hidden="true"><p>Drop it on deck A</p><p>Drop it on deck B</p></div></main>
+      <Hud />
       <footer>
-      <form id="ask"><label htmlFor="vibe" className="sr">Tell Claude the vibe or the move</label><input id="vibe" autoComplete="off" maxLength={500} placeholder="Tell Claude the vibe" /><button id="send">Send</button><button type="button" id="go" hidden>Go</button><button type="button" id="stop" hidden>Stop</button></form>
+      <form id="ask"><label htmlFor="vibe" className="sr">Tell Claude the vibe or the move</label><span className="beam"><input id="vibe" autoComplete="off" maxLength={500} placeholder="Tell Claude the vibe" /></span><button id="send">Send</button><button type="button" id="go" hidden>Go</button><button type="button" id="stop" hidden>Stop</button></form>
       <div id="chips" role="group" aria-label="Vibes"><button data-p="Warm up: a long, smooth, low energy blend into the other deck over 64 beats, no hard drop.">Smooth blend</button><button data-p="Build energy on the playing deck for 16 beats with filter and shorter loops, then release back into the song at full energy.">Build energy</button><button data-p="Get a drop ready into the other deck's drop pad with an 8 beat build. Wait for my go.">Drop on my go</button><button data-p="Cool it down: soften the highs, gentle filter, calm and deep for the next 32 beats, then back to neutral.">Cool down</button></div>
       <p id="say" role="status">Press a Play button on the console. Drag knobs, faders and jog wheels.</p>
       <div id="views" role="group" aria-label="Camera"><button data-v="all" aria-pressed="true">All</button><button data-v="a" aria-pressed="false">Deck A</button><button data-v="mix" aria-pressed="false">Mixer</button><button data-v="b" aria-pressed="false">Deck B</button></div>

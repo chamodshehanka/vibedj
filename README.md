@@ -123,6 +123,8 @@ If your app can't find `vibedj`, use the full path from `which vibedj` (often `~
 
 ## Big screens: themes and the stage screen
 
+**Moves panel.** Beside the decks, the console shows each AI move as it happens: how long the AI has been thinking, the plan on a beat timeline for deck A, the mixer and deck B, and a playhead moving through it. Cancel, Go, Stop and Try again are there too, with ideas and your earlier prompts below. **Hide panel** gives the decks the full width; news then appears over the edge. In the prompt box, the up arrow brings back earlier prompts and `Esc` cancels.
+
 **Terminal screen.** While VibeDJ runs, the terminal shows both decks live and works as a remote for the console, built with [Charm](https://charm.land)'s Bubble Tea, Lip Gloss, Bubbles and Huh.
 
 | Key | What it does |
