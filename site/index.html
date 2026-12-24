@@ -54,6 +54,14 @@
   th { color: var(--dim); font-weight: 500; } tr:last-child td { border-bottom: 0; }
   kbd { display: inline-block; min-width: 26px; padding: 1px 7px; border: 1px solid #3a3a44; border-bottom-width: 3px; border-radius: 6px; background: #1c1c22; font: 14px ui-monospace, Menlo, monospace; text-align: center; }
   .note { color: var(--dim); font-size: 15px; }
+  .pill { display: inline-block; margin-bottom: 18px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 999px; color: var(--dim); text-decoration: none; font-size: 15px; }
+  .pill b { color: var(--text); } .pill:hover { border-color: var(--dim); }
+  .new { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 22px; }
+  .new figure { margin: 0; } .new img { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); }
+  .new figcaption { color: var(--dim); font-size: 15px; margin-top: 8px; }
+  .dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin: 0 0 14px; }
+  .dl a { display: block; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); text-decoration: none; }
+  .dl a:hover { border-color: var(--dim); } .dl small { display: block; color: var(--dim); font-size: 13px; }
   footer { padding: 56px 0 40px; color: var(--dim); font-size: 15px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
   @media (max-width: 640px) { nav a:not(.gh) { display: none; } }
 </style>
@@ -66,10 +74,11 @@
   </header>
 
   <div class="hero">
+    <a class="pill" href="#new"><b>v__VERSION__</b> is out: stage screen, crowd voting and DevFest themes</a>
     <h1>A DJ console you can <em>prompt</em></h1>
     <p class="lead">Two decks, a mixer and your own music folder, in 3D in your browser. Mix with the keyboard, or type "slow sunset blend into B" and an AI plans the move and plays it on the beat.</p>
     <div class="cta">
-      <a class="btn main" href="#install">Install VibeDJ</a>
+      <a class="btn main" href="#install">Download v__VERSION__</a>
       <a class="btn" href="app/">Try the console in your browser</a>
     </div>
     <div class="shot"><img src="console.jpg" width="1280" height="800" alt="The VibeDJ console: two decks with waveforms, hot cue pads and jog wheels, a mixer in the middle, and a prompt box at the bottom"></div>
@@ -85,8 +94,20 @@
       <div class="card"><h3><span class="dot" style="background:#c35ee8"></span>Finds the drop</h3><p>BPM, first beat and drops are detected in the background while you keep mixing, then saved so the next load is instant.</p></div>
       <div class="card"><h3><span class="dot" style="background:#e8504f"></span>Headphone cue</h3><p>Preview the next song before the crowd hears it, on a second output or split left and right on one pair.</p></div>
       <div class="card"><h3><span class="dot" style="background:#4285F4"></span>Stage screen and themes</h3><p>A projector view that moves on the beat, with prompt tiles, messages and a countdown. DevFest themes built in, or bring your own logo.</p></div>
+      <div class="card"><h3><span class="dot" style="background:#34A853"></span>Crowd voting</h3><p>The audience scans a QR code, votes for the next vibe and sends emoji reactions. The winning vibe becomes one AI move.</p></div>
       <div class="card"><h3><span class="dot" style="background:#FBBC04"></span>AI tracks with Lyria</h3><p>Make instrumental tracks from a prompt before your set with vibedj generate, then mix them live.</p></div>
     </div>
+  </section>
+
+  <section id="new">
+    <h2>New in v__VERSION__: built for the big screen</h2>
+    <div class="new">
+      <figure><img src="stage.jpg" width="1280" height="720" loading="lazy" alt="The stage screen in the DevFest theme: the song that is playing, the tempo, beat bars in Google colours and the track's prompt words as tiles">
+        <figcaption><b>Stage screen.</b> Press Stage screen in the console, drag the window to the projector and press F. It moves on the beat, shows <code>screen:</code> messages, a crowd camera (C) and a countdown, with no AI tokens.</figcaption></figure>
+      <figure><img src="crowd.jpg" width="1640" height="720" loading="lazy" alt="A crowd vote on the stage screen with a QR code and live bars, next to the vote page on a phone">
+        <figcaption><b>Crowd voting.</b> Start with <code>vibedj --crowd</code> and press Crowd vote. Phones on the same Wi-Fi vote and react; they can't touch your decks.</figcaption></figure>
+    </div>
+    <p class="note">Also new: DevFest dark and light themes and your own theme files (<code>vibedj themes</code>), AI tracks with <code>vibedj generate</code>, and <code>vibedj update</code>. See the <a href="https://github.com/chamodshehanka/vibedj/blob/main/CHANGELOG.md">changelog</a>.</p>
   </section>
 
   <section id="install">
@@ -98,13 +119,23 @@
 vibedj --music ~/Music/DJ</pre>
       </div>
       <div>
-        <h3>Or download a binary</h3>
-<pre><span class="c"># one file, no runtime, from the Releases page</span>
-chmod +x vibedj
+        <h3>Or download v__VERSION__</h3>
+<pre><span class="c"># macOS with an Intel chip; pick yours below</span>
+curl -LO https://github.com/chamodshehanka/vibedj/releases/download/v__VERSION__/vibedj___VERSION___darwin_amd64.tar.gz
+tar xzf vibedj___VERSION___darwin_amd64.tar.gz vibedj
 ./vibedj --music ~/Music/DJ</pre>
-        <p class="note">Already installed? Run <code>vibedj update</code>. macOS may block a downloaded binary once: run <code>xattr -d com.apple.quarantine ./vibedj</code>. Binaries are on the <a href="https://github.com/chamodshehanka/vibedj/releases">Releases page</a> once a version is tagged.</p>
       </div>
     </div>
+    <div class="dl">
+      <a href="https://github.com/chamodshehanka/vibedj/releases/download/v__VERSION__/vibedj___VERSION___darwin_arm64.tar.gz">macOS, Apple silicon<small>M1 and later</small></a>
+      <a href="https://github.com/chamodshehanka/vibedj/releases/download/v__VERSION__/vibedj___VERSION___darwin_amd64.tar.gz">macOS, Intel<small>Older Macs</small></a>
+      <a href="https://github.com/chamodshehanka/vibedj/releases/download/v__VERSION__/vibedj___VERSION___windows_amd64.zip">Windows<small>64-bit</small></a>
+      <a href="https://github.com/chamodshehanka/vibedj/releases/download/v__VERSION__/vibedj___VERSION___linux_amd64.tar.gz">Linux<small>x86-64; arm64 on the <span style="text-decoration:underline">Releases page</span></small></a>
+    </div>
+    <h3>Already installed?</h3>
+<pre>vibedj version --check   <span class="c"># is there a newer version?</span>
+vibedj update            <span class="c"># install it in place, settings kept</span></pre>
+    <p class="note">Coming from 0.2.0, which has no update command? Download once with the links above, or run <code>go install github.com/chamodshehanka/vibedj/cmd/vibedj@latest</code>. A Mac may block a binary downloaded in the browser once: run <code>xattr -d com.apple.quarantine ./vibedj</code>. Every version is on the <a href="https://github.com/chamodshehanka/vibedj/releases">Releases page</a>.</p>
     <p class="note">The console opens at http://localhost:4242. Save your folder with <code>vibedj config set music ~/Music/DJ</code>. Songs from Apple Music, Spotify or YouTube won't play, because they are locked.</p>
   </section>
 
