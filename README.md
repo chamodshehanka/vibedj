@@ -25,7 +25,7 @@ Works with Claude, Gemini, OpenAI (or any OpenAI-compatible service) and local m
 
 ## Install
 
-One file, no runtime needed. Download the binary for your computer from the releases page, or build it with Go 1.23 or later:
+One file, no runtime needed. Download the binary for your computer from the releases page, or build it with Go 1.21 or later (it fetches the Go 1.26 toolchain it needs):
 
 ```bash
 go install github.com/chamodshehanka/vibedj/cmd/vibedj@latest
@@ -122,6 +122,21 @@ claude mcp add vibedj -- vibedj mcp
 If your app can't find `vibedj`, use the full path from `which vibedj` (often `~/go/bin/vibedj`). Then try: "Look at my library and play a 20 minute warm-up set, starting around 120 BPM."
 
 ## Big screens: themes and the stage screen
+
+**Terminal screen.** While VibeDJ runs, the terminal shows both decks live and works as a remote for the console, built with [Charm](https://charm.land)'s Bubble Tea, Lip Gloss, Bubbles and Huh.
+
+| Key | What it does |
+| --- | --- |
+| `p` | Type a prompt, a `screen:` message or `visuals lasers`, as in the console |
+| `/` | Search your songs and load one onto the free deck (`Tab` switches deck) |
+| `m` `g` `x` | Auto mix, Go, stop the plan |
+| `o` `s` | Open the console or the stage screen |
+| `c` `v` | Show the phones' QR code, open or close a crowd vote (with `--crowd`) |
+| `t` `r` `q` | Pick a theme, rescan the music folder, quit (it asks first during a set) |
+
+`vibedj setup` asks for your music folder, AI and theme step by step, and `vibedj generate` on its own asks what track to make. Add `--plain` for simple text. Scripts, pipes and `vibedj mcp` always get plain text.
+
+If another version of VibeDJ is still running, starting a new one says so and, from 0.5 on, offers to replace it.
 
 **Themes.** Pick one from the Theme menu in the console, or with `vibedj config set theme devfest`. Built in: `classic`, `devfest` (dark, Google colours) and `devfest-light`. List them with `vibedj themes`.
 
@@ -240,6 +255,6 @@ make test
 make release    # binaries for macOS, Linux and Windows in dist/ (versioned from the latest git tag)
 ```
 
-The pages in `client/` are a Next.js app in strict TypeScript: the console (`/app/`), stage (`/stage/`), vote page (`/crowd/`) and website (`/`). Next exports them as plain files, which the Go binary embeds, so running VibeDJ needs no Node. The 3D and audio code is in `client/engine`. Run `cd client && npm run typecheck && npm run build` after changing anything, and commit `web/`. The MCP server is a small JSON-RPC layer written directly on the standard library, because the official Go MCP SDK needs Go 1.25.
+The pages in `client/` are a Next.js app in strict TypeScript: the console (`/app/`), stage (`/stage/`), vote page (`/crowd/`) and website (`/`). Next exports them as plain files, which the Go binary embeds, so running VibeDJ needs no Node. The 3D and audio code is in `client/engine`. Run `cd client && npm run typecheck && npm run build` after changing anything, and commit `web/`. The MCP server is a small JSON-RPC layer written directly on the standard library.
 
 If `go mod download` complains about checksums, run `rm go.sum && go mod tidy`.

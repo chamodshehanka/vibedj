@@ -13,6 +13,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -179,5 +180,35 @@ func List() []Info {
 		out = append(out, Info{id, name})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// palettes are the stage colours of the built-in themes, as in client/engine/themes.ts.
+var palettes = map[string][]string{
+	"classic":       {"#ff8a33", "#5b9aff", "#46d17c", "#ff5a4a"},
+	"devfest":       {"#4285F4", "#EA4335", "#FBBC04", "#34A853"},
+	"devfest-light": {"#4285F4", "#EA4335", "#FBBC04", "#34A853"},
+}
+
+var hex = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+// Palette is a theme's four main colours, for the terminal.
+func Palette(id string) []string {
+	c := Load(id)
+	base := palettes[c.ID]
+	if base == nil {
+		base = palettes[c.Extends]
+	}
+	if base == nil {
+		base = palettes["classic"]
+	}
+	out := append([]string(nil), base...)
+	if list, ok := c.Overrides["palette"].([]any); ok && len(list) > 0 {
+		for i := range out {
+			if s, _ := list[i%len(list)].(string); hex.MatchString(s) {
+				out[i] = s
+			}
+		}
+	}
 	return out
 }

@@ -42,6 +42,10 @@ type Server struct {
 	// Crowd is set when phone voting is on. CrowdURLs are the addresses phones can use.
 	Crowd     crowd.Host
 	CrowdURLs []string
+
+	// Version is shown by /api/info. Quit, if set, stops VibeDJ when a newer one takes over.
+	Version string
+	Quit    func()
 }
 
 type ack struct {
@@ -111,17 +115,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var b struct {
 			ID string `json:"id"`
 		}
-		if err := readBody(r, 4<<10, &b); err != nil || !theme.Exists(b.ID) {
-			fail(w, 400, "No theme with that name")
+		if err := readBody(r, 4<<10, &b); err != nil {
+			fail(w, 400, "Bad JSON")
 			return
 		}
-		if _, err := config.Set("theme", b.ID); err != nil {
-			fail(w, 500, err.Error())
+		if err := s.SetTheme(b.ID); err != nil {
+			fail(w, 400, err.Error())
 			return
 		}
-		s.mu.Lock()
-		s.Cfg.Theme = b.ID
-		s.mu.Unlock()
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	case p == "/api/theme/logo":
 		s.logo(w, r)
@@ -135,7 +136,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(p, "/api/crowd"):
 		s.crowdAPI(w, r)
 	case p == "/api/info":
-		writeJSON(w, 200, map[string]any{"music": s.Lib.Root, "songs": s.Lib.Count(), "ai": ai.Available(s.Cfg)})
+		writeJSON(w, 200, map[string]any{"version": s.Version, "music": s.Lib.Root, "songs": s.Lib.Count(), "ai": ai.Available(s.Cfg)})
+	case p == "/api/quit" && r.Method == http.MethodPost:
+		if s.Quit == nil {
+			fail(w, 409, "This VibeDJ can only be stopped where it was started.")
+			return
+		}
+		writeJSON(w, 200, map[string]bool{"ok": true})
+		go func() { time.Sleep(200 * time.Millisecond); s.Quit() }()
 	case p == "/api/songs":
 		if r.URL.Query().Get("refresh") != "" {
 			s.Lib.Scan()
@@ -314,18 +322,32 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Bad JSON")
 		return
 	}
+	msg, err := s.Do(r.Context(), b, 4*time.Second)
+	if err != nil {
+		code := 409
+		if errors.Is(err, errNoSong) {
+			code = 404
+		}
+		fail(w, code, err.Error())
+		return
+	}
+	writeJSON(w, 200, ack{true, msg})
+}
+
+var errNoSong = errors.New("No song with that id. Use list_songs first.") //nolint:staticcheck // shown to people
+
+// Do sends a command to the open console and returns what it answered. It gives up waiting, not sending, after wait.
+func (s *Server) Do(ctx context.Context, b map[string]any, wait time.Duration) (string, error) {
 	if b["t"] == "load" {
 		id, _ := b["id"].(string)
 		if _, ok := s.Lib.Get(id); !ok {
-			fail(w, 404, "No song with that id. Use list_songs first.")
-			return
+			return "", errNoSong
 		}
 	}
 	s.mu.Lock()
 	if len(s.screens) == 0 {
 		s.mu.Unlock()
-		fail(w, 409, fmt.Sprintf("The VibeDJ console is not open. Open http://localhost:%d in a browser first.", s.Cfg.Port))
-		return
+		return "", fmt.Errorf("The VibeDJ console is not open. Open http://localhost:%d in a browser first.", s.Cfg.Port) //nolint:staticcheck // shown to people
 	}
 	s.seq++
 	cid := s.seq
@@ -340,33 +362,88 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.mu.Unlock()
+	t := time.NewTimer(wait)
+	defer t.Stop()
 	select {
 	case a := <-reply:
 		if a.OK {
-			writeJSON(w, 200, a)
-		} else {
-			fail(w, 409, a.Msg)
+			return a.Msg, nil
 		}
-	case <-time.After(4 * time.Second):
-		s.mu.Lock()
-		delete(s.waiting, cid)
-		s.mu.Unlock()
-		writeJSON(w, 200, ack{true, "Sent."})
-	case <-r.Context().Done():
+		return "", errors.New(a.Msg)
+	case <-t.C:
+	case <-ctx.Done():
 	}
+	s.mu.Lock()
+	delete(s.waiting, cid)
+	s.mu.Unlock()
+	return "Sent.", ctx.Err()
 }
 
-// Running reports whether a VibeDJ console already answers on this port.
-func Running(port int) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
+// State is the decks as the console last reported them, how long ago, and whether a console is open.
+func (s *Server) State() (state json.RawMessage, age time.Duration, open bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.state, time.Since(s.stateAt), len(s.screens) > 0
+}
+
+// Theme is the name of the chosen theme.
+func (s *Server) Theme() string { s.mu.Lock(); defer s.mu.Unlock(); return s.Cfg.Theme }
+
+// SetTheme changes the theme and saves it. Open pages pick it up when they reload.
+func (s *Server) SetTheme(id string) error {
+	if !theme.Exists(id) {
+		return errors.New("No theme with that name") //nolint:staticcheck // shown to people
+	}
+	if _, err := config.Set("theme", id); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.Cfg.Theme = id
+	s.mu.Unlock()
+	return nil
+}
+
+// Running reports whether a VibeDJ console already answers on this port, and its version ("" before 0.5).
+func Running(port int) (version string, ok bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("http://localhost:%d/api/info", port), nil)
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return false
+		return "", false
+	}
+	defer res.Body.Close()
+	var b struct {
+		Version string  `json:"version"`
+		Music   *string `json:"music"`
+	}
+	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&b) != nil || b.Music == nil {
+		return "", false
+	}
+	return b.Version, true
+}
+
+// Stop asks the VibeDJ on this port to quit, and waits until the port is free.
+func Stop(port int) error {
+	req, _ := http.NewRequest("POST", fmt.Sprintf("http://localhost:%d/api/quit", port), strings.NewReader("{}"))
+	req.Header.Set("x-vibedj", "1")
+	c := http.Client{Timeout: 3 * time.Second}
+	res, err := c.Do(req)
+	if err != nil {
+		return err
 	}
 	res.Body.Close()
-	return res.StatusCode == 200
+	if res.StatusCode != 200 {
+		return errors.New("it did not agree to stop")
+	}
+	for i := 0; i < 40; i++ {
+		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		if err == nil {
+			return ln.Close()
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return errors.New("it is still using the port")
 }
 
 // themeJS answers /theme.js with the chosen theme, read by every page before it draws anything.

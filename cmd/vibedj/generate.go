@@ -4,18 +4,23 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
+
+	"charm.land/huh/v2"
 
 	"github.com/chamodshehanka/vibedj/internal/config"
 	"github.com/chamodshehanka/vibedj/internal/library"
 	"github.com/chamodshehanka/vibedj/internal/lyria"
+	"github.com/chamodshehanka/vibedj/internal/tui"
 )
 
 const generateHelp = `Make AI tracks with Google's Lyria into your music folder, ready to mix.
@@ -49,7 +54,7 @@ func generate(args []string) int {
 	cfg := config.Load()
 	fs := flag.NewFlagSet("generate", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	fs.Usage = func() { fmt.Fprint(os.Stderr, generateHelp) }
+	fs.Usage = func() { tui.Help(os.Stderr, generateHelp) }
 	name := fs.String("name", "", "")
 	bpm := fs.Int("bpm", 0, "")
 	length := fs.String("length", "2 minutes", "")
@@ -99,6 +104,13 @@ func generate(args []string) int {
 		f.Close()
 	} else {
 		words := strings.TrimSpace(strings.Join(fs.Args(), " "))
+		if words == "" && tui.Interactive() {
+			var ok bool
+			if words, ok = askTrack(name, bpm, length, vocals, *dry); !ok {
+				tui.Note("Nothing was made.")
+				return 1
+			}
+		}
 		if words == "" {
 			fs.Usage()
 			return 2
@@ -158,9 +170,16 @@ func generate(args []string) int {
 			continue
 		}
 		start := time.Now()
-		res, err := lyria.Generate(ctx, key, *model, prompt)
+		var res *lyria.Result
+		err := tui.Spin(ctx, "Making the track with "+*model+". This can take a minute or two.", func(ctx context.Context) (err error) {
+			res, err = lyria.Generate(ctx, key, *model, prompt)
+			if ctx.Err() != nil {
+				stop() // Ctrl+C on the spinner stops the rest of the list too
+			}
+			return err
+		})
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "  failed: %v\n", err)
+			tui.Fail("%v", err)
 			failed++
 			if ctx.Err() != nil {
 				break
@@ -169,13 +188,13 @@ func generate(args []string) int {
 		}
 		path := free(filepath.Join(dir, title+res.Ext))
 		if err := os.WriteFile(path, res.Audio, 0o644); err != nil {
-			fmt.Fprintf(os.Stderr, "  could not save: %v\n", err)
+			tui.Fail("could not save: %v", err)
 			failed++
 			continue
 		}
 		sc, _ := json.MarshalIndent(library.Sidecar{Title: title, Artist: "AI with Lyria", Prompt: prompt, Tags: t, Model: *model, Created: time.Now().Format(time.RFC3339)}, "", "  ")
 		_ = os.WriteFile(library.SidecarPath(path), append(sc, '\n'), 0o644)
-		fmt.Fprintf(os.Stderr, "  saved %s (%.1f MB, %s)\n", path, float64(len(res.Audio))/1e6, time.Since(start).Round(time.Second))
+		tui.Done("saved %s (%.1f MB, %s)", path, float64(len(res.Audio))/1e6, time.Since(start).Round(time.Second))
 	}
 	if !*dry {
 		fmt.Fprintln(os.Stderr, "\nIn the console, open the library (\\) and press Rescan to see the new tracks.")
@@ -184,6 +203,43 @@ func generate(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// askTrack asks what to make. It says what it costs before anything is sent.
+func askTrack(name *string, bpm *int, length *string, vocals *bool, dry bool) (string, bool) {
+	words, tempo, send := "", "", true
+	if *bpm > 0 {
+		tempo = strconv.Itoa(*bpm)
+	}
+	about, yes := "This is one paid Gemini API request, around $0.08 to $0.10.", "Make it"
+	if dry {
+		about, yes = "This is a dry run. Nothing is sent.", "Show it"
+	}
+	ok, err := tui.Form(
+		huh.NewGroup(
+			huh.NewInput().Title("What should it sound like?").Placeholder("deep house, tabla, warm pads, uplifting").Value(&words).Validate(func(s string) error {
+				if strings.TrimSpace(s) == "" {
+					return errors.New("a few words are enough")
+				}
+				return nil
+			}),
+			huh.NewInput().Title("Title").Description("Leave empty to use the first words.").Value(name),
+			huh.NewInput().Title("Tempo in BPM").Description("Leave empty to let Lyria choose.").Placeholder("122").Value(&tempo).Validate(func(s string) error {
+				if n, err := strconv.Atoi(strings.TrimSpace(s)); s != "" && (err != nil || n < 40 || n > 220) {
+					return errors.New("a number from 40 to 220")
+				}
+				return nil
+			}),
+			huh.NewSelect[string]().Title("Length").Options(huh.NewOptions("1 minute", "2 minutes", "3 minutes")...).Value(length),
+			huh.NewConfirm().Title("Vocals?").Affirmative("Yes").Negative("Instrumental").Value(vocals),
+		),
+		huh.NewGroup(huh.NewConfirm().Title("Make this track?").Description(about).Affirmative(yes).Negative("Cancel").Value(&send)),
+	)
+	if err != nil {
+		tui.Fail("%v", err)
+	}
+	*bpm, _ = strconv.Atoi(strings.TrimSpace(tempo))
+	return strings.TrimSpace(words), ok && err == nil && send
 }
 
 // free returns path, or "name (2).mp3" and so on if a file is already there.

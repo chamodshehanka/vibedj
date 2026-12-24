@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/chamodshehanka/vibedj/internal/ai"
@@ -20,7 +21,7 @@ import (
 	"github.com/chamodshehanka/vibedj/internal/library"
 	"github.com/chamodshehanka/vibedj/internal/mcpserver"
 	"github.com/chamodshehanka/vibedj/internal/server"
-	"github.com/chamodshehanka/vibedj/internal/theme"
+	"github.com/chamodshehanka/vibedj/internal/tui"
 )
 
 var version = "dev"
@@ -29,6 +30,7 @@ const help = `VibeDJ: a 3D DJ console for your music folder, with AI vibe prompt
 
 Usage
   vibedj [--music <folder>] [--port <n>] [--no-open]   Start the console
+  vibedj setup                                        Choose your music, AI and theme, step by step
   vibedj --crowd [--crowd-port 4243] [--crowd-url URL] Also let the audience vote and react from their phones
   vibedj --crowd-cloud https://...run.app              The same over the internet, through your Cloud Run service
   vibedj mcp                                          MCP server for Claude Code, Antigravity, Cursor...
@@ -38,6 +40,9 @@ Usage
   vibedj themes                                       List themes; pick one with: vibedj config set theme devfest
   vibedj version [--check]                            Show the version, or check for a newer one
   vibedj update                                       Update to the latest release
+
+In a terminal, VibeDJ shows a live screen: both decks, song search, prompts, votes and a QR code for phones.
+Add --plain for simple text output. Scripts, pipes and vibedj mcp always get plain output.
 
 Examples
   vibedj --music ~/Music/DJ
@@ -57,15 +62,24 @@ func main() {
 	log.SetOutput(os.Stderr) // stdout stays clean for MCP.
 	mcpserver.Version = currentVersion()
 
-	args := os.Args[1:]
+	var args []string
+	for _, a := range os.Args[1:] {
+		if a == "--plain" {
+			tui.Plain = true
+		} else {
+			args = append(args, a)
+		}
+	}
 	cmd := ""
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		cmd, args = args[0], args[1:]
 	}
 	switch cmd {
 	case "help":
-		fmt.Print(help)
+		tui.Help(os.Stdout, help)
 		return
+	case "setup":
+		os.Exit(setup())
 	case "version":
 		if len(args) > 0 && (args[0] == "--check" || args[0] == "-c") {
 			os.Exit(checkVersion())
@@ -80,36 +94,27 @@ func main() {
 			if err != nil {
 				log.Fatal(err)
 			}
-			log.Printf("Saved %s = %s", args[1], v)
+			tui.Done("Saved %s = %s", args[1], v)
 			return
 		}
-		c := config.Load()
-		fmt.Printf("Settings file: %s\n", config.File())
-		fmt.Printf("music: %s\nport: %d\nopen: %v\nprovider: %s\nmodels: claude=%s gemini=%s openai=%s ollama=%s\nollamaUrl: %s\nopenaiBaseUrl: %s\n",
-			c.Music, c.Port, c.Open, c.Provider, c.Models.Claude, c.Models.Gemini, c.Models.OpenAI, c.Models.Ollama, c.OllamaURL, c.OpenAIBaseURL)
+		showConfig()
 		return
 	case "themes":
-		for _, t := range theme.List() {
-			mark := "  "
-			if t.ID == config.Load().Theme {
-				mark = "* "
-			}
-			fmt.Printf("%s%-16s %s\n", mark, t.ID, t.Name)
-		}
-		fmt.Printf("\nCustom themes go in %s as <name>.json. Pick one with: vibedj config set theme <name>\n", config.ThemesDir())
+		showThemes()
 		return
 	case "generate":
 		os.Exit(generate(args))
 	case "", "mcp", "start":
 	default:
-		fmt.Fprintf(os.Stderr, "Unknown command %q.\n\n%s", cmd, help)
+		tui.Fail("Unknown command %q.\n", cmd)
+		tui.Help(os.Stderr, help)
 		os.Exit(2)
 	}
 
 	cfg := config.Load()
 	fs := flag.NewFlagSet("vibedj", flag.ExitOnError)
 	fs.SetOutput(os.Stderr)
-	fs.Usage = func() { fmt.Fprint(os.Stderr, help) }
+	fs.Usage = func() { tui.Help(os.Stderr, help) }
 	music := fs.String("music", "", "music folder")
 	fs.StringVar(music, "m", "", "music folder")
 	port := fs.Int("port", 0, "port")
@@ -134,16 +139,27 @@ func main() {
 	if *noOpen {
 		cfg.Open = false
 	}
+	if st, err := os.Stat(cfg.Music); (err != nil || !st.IsDir()) && cmd != "mcp" && *music == "" && tui.Interactive() {
+		tui.Note("There is no music folder at %s, so let's set VibeDJ up.", cfg.Music)
+		if setup() != 0 {
+			os.Exit(1)
+		}
+		saved := config.Load()
+		cfg.Music, cfg.Provider, cfg.Theme, cfg.CrowdCloud = saved.Music, saved.Provider, saved.Theme, saved.CrowdCloud
+		cfg.Open = saved.Open && !*noOpen
+	}
 	if st, err := os.Stat(cfg.Music); err != nil || !st.IsDir() {
 		log.Fatalf("No music folder at %s\nRun: vibedj --music /path/to/your/songs", cfg.Music)
 	}
 	base := fmt.Sprintf("http://localhost:%d", cfg.Port)
-	running := server.Running(cfg.Port)
+	runningVersion, running := server.Running(cfg.Port)
+	quit := make(chan struct{})
+	stopOnce := sync.OnceFunc(func() { close(quit) })
 
 	if cmd == "mcp" {
 		// Start the console too, unless it already runs in another terminal.
 		if !running {
-			if _, _, err := start(cfg); err != nil {
+			if _, _, err := start(cfg, nil); err != nil {
 				log.Printf("Could not start the console: %v", err)
 			} else {
 				log.Printf("VibeDJ console: %s", base)
@@ -158,39 +174,86 @@ func main() {
 		return
 	}
 
-	if running {
-		log.Printf("VibeDJ is already running at %s", base)
+	if running && !replaceRunning(cfg.Port, runningVersion) {
 		if cfg.Open {
 			openBrowser(base)
 		}
 		return
 	}
-	lib, srv, err := start(cfg)
-	if err == nil && (*crowdOn || *crowdCloud != "") {
-		startCrowd(srv, cfg, *crowdCloud, *crowdURL, *crowdPort)
+	live := tui.Interactive()
+	logs := &tui.Log{}
+	if live {
+		log.SetOutput(logs) // the live screen shows these lines
 	}
+	lib, srv, err := start(cfg, stopOnce)
 	if err != nil {
+		log.SetOutput(os.Stderr)
 		if strings.Contains(err.Error(), "address already in use") {
 			log.Fatalf("Port %d is busy. Try: vibedj --port %d", cfg.Port, cfg.Port+1)
 		}
 		log.Fatal(err)
 	}
-	aiLine := "none set up (the prompt box stays off; run vibedj help)"
+	if *crowdOn || *crowdCloud != "" {
+		startCrowd(srv, cfg, *crowdCloud, *crowdURL, *crowdPort)
+	}
+	aiName := ""
 	info := ai.Available(cfg)
 	if info.Current != nil {
 		for _, p := range info.Providers {
 			if p.ID == *info.Current {
-				aiLine = p.Label + ", " + p.Model
+				aiName = p.Label + ", " + p.Model
 			}
 		}
 	}
-	log.Printf("\n  VibeDJ is live at %s\n  Music: %s (%d songs)\n  AI: %s\n  Stop with Ctrl+C\n", base, lib.Root, lib.Count(), aiLine)
 	if cfg.Open {
 		openBrowser(base)
 	}
+	if live {
+		log.Printf("Music folder: %s", lib.Root)
+		err := tui.Run(tui.Options{Server: srv, Base: base, Version: currentVersion(), AI: aiName, Log: logs, Open: openBrowser, Quit: quit})
+		log.SetOutput(os.Stderr)
+		if err == nil {
+			tui.Done("VibeDJ stopped.")
+			return
+		}
+		// The screen broke, but the set must go on: keep serving the console without it.
+		log.Printf("The live screen stopped (%v). VibeDJ is still running.", err)
+	}
+	if aiName == "" {
+		aiName = "none set up (the prompt box stays off; run vibedj help)"
+	}
+	log.Printf("\n  VibeDJ is live at %s\n  Music: %s (%d songs)\n  AI: %s\n  Stop with Ctrl+C\n", base, lib.Root, lib.Count(), aiName)
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
-	<-stop
+	select {
+	case <-stop:
+	case <-quit:
+		log.Print("Another VibeDJ is taking over, so this one stopped.")
+	}
+}
+
+// replaceRunning handles a VibeDJ that is already on this port. It returns true once that one has stopped.
+func replaceRunning(port int, v string) bool {
+	cur := currentVersion()
+	if v == cur {
+		tui.Note("VibeDJ %s is already running at http://localhost:%d", v, port)
+		return false
+	}
+	if v == "" { // 0.4 and older don't say which version they are, and can't be asked to stop
+		tui.Note("An older VibeDJ is still running at http://localhost:%d, so this one (%s) did not start.", port, cur)
+		tui.Note("Stop the old one with Ctrl+C in its terminal, or run: pkill vibedj")
+		tui.Note("Then start this one again.")
+		return false
+	}
+	tui.Note("VibeDJ %s is already running at http://localhost:%d. This one is %s.", tui.Clean(v), port, cur)
+	if !tui.Interactive() || !tui.Ask("Stop the running VibeDJ and start this one?", "A song that is playing carries on in the browser. Reload the console page afterwards to get the new version.", "Stop it", "Keep it") {
+		return false
+	}
+	if err := server.Stop(port); err != nil {
+		tui.Fail("Could not stop it: %v", err)
+		return false
+	}
+	return true
 }
 
 // startCrowd turns phone voting on: through the cloud service if one is set, otherwise over the local network.
@@ -230,10 +293,11 @@ func startCrowd(srv *server.Server, cfg config.Config, cloud, url string, port i
 	log.Printf("  Phones must be on the same Wi-Fi, and the firewall must allow vibedj (macOS: System Settings > Network > Firewall).")
 }
 
-func start(cfg config.Config) (*library.Library, *server.Server, error) {
+func start(cfg config.Config, quit func()) (*library.Library, *server.Server, error) {
 	lib := library.New(cfg.Music, config.Dir())
 	lib.Scan()
 	srv := server.New(cfg, lib)
+	srv.Version, srv.Quit = currentVersion(), quit
 	if _, err := srv.Start(); err != nil {
 		return nil, nil, err
 	}

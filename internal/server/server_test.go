@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chamodshehanka/vibedj/internal/config"
 	"github.com/chamodshehanka/vibedj/internal/library"
@@ -126,3 +127,26 @@ func TestCommandNeedsScreen(t *testing.T) {
 }
 
 var _ = http.MethodGet
+
+func TestVersionAndQuit(t *testing.T) {
+	s, _ := setup(t)
+	if w := do(s, "GET", "/api/info", "localhost:4242", "", false); !strings.Contains(w.Body.String(), `"version":""`) {
+		t.Fatal(w.Body.String())
+	}
+	if w := do(s, "POST", "/api/quit", "localhost:4242", "{}", true); w.Code != 409 {
+		t.Fatal("nothing to stop", w.Code)
+	}
+	done := make(chan bool, 1)
+	s.Version, s.Quit = "9.9.9", func() { done <- true }
+	if w := do(s, "POST", "/api/quit", "localhost:4242", "{}", false); w.Code != 403 {
+		t.Fatal("other websites must not be able to stop VibeDJ", w.Code)
+	}
+	if w := do(s, "POST", "/api/quit", "localhost:4242", "{}", true); w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("did not quit")
+	}
+}

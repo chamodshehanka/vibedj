@@ -837,6 +837,7 @@ type AgentCmd =
   | { t: 'plan'; cid: number; plan: unknown }
   | { t: 'load'; cid: number; deck: string; id: string }
   | { t: 'go' | 'stop' | 'automix'; cid: number }
+  | { t: 'say'; cid: number; text: string }
   | { t: 'crowd'; cid?: undefined; poll: CrowdPoll | null; reactions?: number[]; final?: boolean; url?: string };
 if (LOCAL) {
   $('libbtn').hidden = false; $('libbtn').onclick = () => toggleLib(); $('lclose').onclick = () => toggleLib(false); $('lrescan').onclick = () => void getSongs(true);
@@ -860,6 +861,8 @@ if (LOCAL) {
       if (!songs.length) await getSongs(); const id = c.id, s = songs.find((x) => x.id === id); if (!s) return ack(false, 'That song is not in the library.');
       ack(true, 'Loading ' + s.title + ' onto deck ' + c.deck + '. Its BPM and drop pads appear in get_state in a few seconds.'); void fromLibrary(k, s);
     }
+    // Typed in the terminal: the same as typing it in the prompt box here. The answer is what this page says.
+    if (c.t === 'say') { await ask(String(c.text).slice(0, 500)); ack(true, $('say').textContent || 'Done.'); }
     if (c.t === 'go') { if (plan && !plan.run) { void go(true); ack(true, 'Fired on the next beat.'); } else ack(false, 'No plan is waiting for Go.'); }
     if (c.t === 'stop') { stopPlan('Your agent stopped the plan. You have every control.'); ack(true, 'Stopped.'); }
     if (c.t === 'automix') { void autoMix(); ack(true, 'Auto mix started.'); }

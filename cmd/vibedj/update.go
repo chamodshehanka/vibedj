@@ -22,6 +22,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/chamodshehanka/vibedj/internal/tui"
 )
 
 const repo = "chamodshehanka/vibedj"
@@ -150,7 +152,7 @@ func update(args []string) int {
 	defer cancel()
 	r, err := latest(ctx)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "Update failed:", err)
+		tui.Fail("Update failed: %v", err)
 		return 1
 	}
 	lv := strings.TrimPrefix(r.Tag, "v")
@@ -161,24 +163,26 @@ func update(args []string) int {
 	if installedWithGo() {
 		goBin, err := exec.LookPath("go")
 		if err == nil {
-			fmt.Printf("Updating vibedj %s to %s with go install...\n", cur, lv)
-			cmd := exec.CommandContext(ctx, goBin, "install", "github.com/"+repo+"/cmd/vibedj@"+r.Tag)
-			cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-			if err := cmd.Run(); err != nil {
-				fmt.Fprintln(os.Stderr, "go install failed:", err)
+			var out []byte
+			err := tui.Spin(ctx, fmt.Sprintf("Updating vibedj %s to %s with go install...", cur, lv), func(ctx context.Context) (err error) {
+				out, err = exec.CommandContext(ctx, goBin, "install", "github.com/"+repo+"/cmd/vibedj@"+r.Tag).CombinedOutput()
+				return err
+			})
+			if err != nil {
+				tui.Fail("go install failed: %v\n%s", err, strings.TrimSpace(string(out)))
 				return 1
 			}
-			fmt.Printf("Done. Restart vibedj to use %s.\n", lv)
+			tui.Done("Updated to %s. Quit any VibeDJ that is still running, then start it again.", lv)
 			return 0
 		}
 	}
-	fmt.Printf("Updating vibedj %s to %s...\n", cur, lv)
-	if err := selfUpdate(ctx, r, lv); err != nil {
-		fmt.Fprintln(os.Stderr, "Update failed:", err)
-		fmt.Fprintln(os.Stderr, "You can download it yourself from", r.URL)
+	err = tui.Spin(ctx, fmt.Sprintf("Updating vibedj %s to %s...", cur, lv), func(ctx context.Context) error { return selfUpdate(ctx, r, lv) })
+	if err != nil {
+		tui.Fail("Update failed: %v", err)
+		tui.Note("You can download it yourself from %s", r.URL)
 		return 1
 	}
-	fmt.Printf("Done. Restart vibedj to use %s.\n", lv)
+	tui.Done("Updated to %s. Quit any VibeDJ that is still running, then start it again.", lv)
 	return 0
 }
 
