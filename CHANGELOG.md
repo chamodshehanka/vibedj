@@ -2,7 +2,7 @@
 
 VibeDJ uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. Before 1.0, a MINOR release can change settings or behaviour; PATCH releases only fix things.
 
-## Unreleased
+## 0.6.0 (2026-12-25)
 
 - The console has a panel for every move: the AI's progress with a timer, the plan on a beat timeline with a playhead, Cancel, Go, Stop and Try again, ideas, and what you asked earlier. Auto mix and moves from agents show there too. It sits beside the decks and can be hidden.
 - Messages for song loads, votes, stage messages, errors and a lost connection. The console connects again by itself when VibeDJ is back.
