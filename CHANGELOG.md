@@ -8,6 +8,9 @@ VibeDJ uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. Before
 - Each mix suits the two songs: a beat matched blend with a bass swap when the tempos are within 8%, a clean fade when they aren't or a beat is unclear, a build and drop in lively sections, and play to the end for special songs.
 - Set files describe an event in sections that follow on, start at a time or start by hand. `vibedj set`, `vibedj set show` and `vibedj set check` list, show and check them. Paths outside the music folder are refused.
 - Moves, Auto mix and plans keep the beat when the console's tab is hidden. They used to stop with the screen.
+- A silence watchdog starts the next song, then the set's backup music, if the room goes quiet for 3 seconds. A pause for a speech fades the music out and back in. Rescues and speeches go to a log file for each day.
+- Songs are measured for loudness and their trim is set when they load, so songs sound about equally loud. Turn it off with **Match loudness**. Songs analysed before are measured again the next time they load.
+- While autopilot runs, the laptop is kept awake, battery power is pointed out, and progress is saved: after a reload or a crash, one click carries on with the same song and history.
 
 ## 0.6.0 (2026-12-25)
 

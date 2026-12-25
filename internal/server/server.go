@@ -44,6 +44,10 @@ type Server struct {
 	Crowd     crowd.Host
 	CrowdURLs []string
 
+	// KeepAwake, when set, keeps the computer awake while autopilot plays.
+	KeepAwake *Awake
+	awakeOnce sync.Once
+
 	// Version is shown by /api/info. Quit, if set, stops VibeDJ when a newer one takes over.
 	Version string
 	Quit    func()
@@ -229,6 +233,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, 200, map[string]bool{"ok": s.Note(b.Kind, b.Text) == nil})
+	case p == "/api/autopilot/progress":
+		s.progress(w, r)
 	case p == "/api/events":
 		s.events(w, r)
 	case p == "/api/state":
@@ -241,6 +247,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.mu.Lock()
 			s.state, s.stateAt = raw, time.Now()
 			s.mu.Unlock()
+			if s.KeepAwake != nil {
+				if st := pilotState(raw); st != "off" {
+					s.KeepAwake.Set(true)
+					s.awakeOnce.Do(func() { go s.watchAwake() })
+				}
+			}
 			writeJSON(w, 200, map[string]bool{"ok": true})
 			return
 		}

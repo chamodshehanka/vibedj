@@ -1017,7 +1017,9 @@ function showPilot() {
   b.setAttribute('aria-pressed', String(st === 'on'));
   b.title = st === 'off' ? 'Play the chosen set by itself (Shift+Enter)' : st === 'on' ? 'Pause autopilot. The music keeps playing (Shift+Enter)' : 'Carry on with the set (Shift+Enter)';
 }
-pilot.onChange = showPilot;
+pilot.onChange = () => { showPilot(); void keepAwake(); };
+/** The set file autopilot plays, by name. */
+let pilotFile = '';
 /** Fetches a set from the server, with its songs found in the music folder. */
 async function getSet(name: string): Promise<PlaySet> {
   const r = await fetch('/api/set/' + encodeURIComponent(name)), j = await r.json().catch(() => ({})) as { set?: PlaySet; error?: string; problems?: { section?: string; song?: string; msg: string }[] };
@@ -1026,7 +1028,7 @@ async function getSet(name: string): Promise<PlaySet> {
   throw Error(ps.length ? ps.slice(0, 3).join('. ') + (ps.length > 3 ? '. And ' + (ps.length - 3) + ' more: run vibedj set check ' + name : '') : j.error || 'Could not read the set');
 }
 /** What the button, the keyboard and agents ask autopilot to do. */
-async function pilotDo(action: string, name?: string, section?: string): Promise<{ ok: boolean; msg: string }> {
+async function pilotDo(action: string, name?: string, section?: string, played: string[] = []): Promise<{ ok: boolean; msg: string }> {
   switch (action) {
     case 'start': {
       const n = name || $<HTMLSelectElement>('apset').value;
@@ -1036,7 +1038,7 @@ async function pilotDo(action: string, name?: string, section?: string): Promise
       await awake();
       const at = section ? Math.max(0, set.sections.findIndex((x) => x.id === section)) : 0;
       if (S.auto) endAuto('stopped', 'Autopilot took over.'); if (plan) stopPlan();
-      pilot.start(set, at); dog.reset(); void loadBackup(set);
+      pilot.start(set, at, played); pilotFile = n; dog.reset(); void loadBackup(set); void onBattery();
       bus.toast({ id: 'pilot', kind: 'ok', title: 'Autopilot is playing ' + (set.name || n), text: 'Touch any control to take it back. Esc takes over, and the music keeps playing.' });
       return { ok: true, msg: AU.ctx && AU.ctx.state !== 'running' ? 'Started, but the browser is holding the sound back: click the console once.' : 'Autopilot is playing ' + (set.name || n) + '.' };
     }
@@ -1046,7 +1048,7 @@ async function pilotDo(action: string, name?: string, section?: string): Promise
     case 'resume': if (speech) return speechResume(); pilot.resume(); return { ok: pilot.state === 'on', msg: pilot.state === 'on' ? 'Autopilot is back on.' : 'Autopilot is not running. Start a set first.' };
     case 'next': if (pilot.state !== 'on') return { ok: false, msg: 'Autopilot is not on.' }; pilot.skip(); return { ok: true, msg: 'Mixing into the next song soon.' };
     case 'section': return section && pilot.section(section) ? { ok: true, msg: 'Starting ' + section + ' at the next phrase.' } : { ok: false, msg: 'No section with that id in this set.' };
-    case 'stop': pilot.stop(); AU.setBackup(null); return { ok: true, msg: 'Autopilot is off. The music keeps playing.' };
+    case 'stop': pilot.stop(); AU.setBackup(null); try { localStorage.removeItem('vibedj.progress'); } catch { /* storage blocked */ } if (LOCAL) api('/api/autopilot/progress', { file: '', at: 0 }).catch(() => {}); return { ok: true, msg: 'Autopilot is off. The music keeps playing.' };
     case 'status': return { ok: true, msg: JSON.stringify(pilot.status()) };
   }
   return { ok: false, msg: 'Use start, pause, resume, next, section, stop or status.' };
@@ -1108,6 +1110,61 @@ function watchOutput() {
     if (c.state !== 'running' && pilot.state === 'on') { note('error', 'The browser stopped the audio (' + c.state + '). Starting it again.'); void c.resume(); }
   });
   navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (pilot.state === 'on') note('warn', 'The audio outputs changed. Check that the speakers are still connected.'); });
+}
+
+/* ---------- staying awake, and carrying on after a reload ---------- */
+type Lock = { release(): Promise<void>; released: boolean };
+let lock: Lock | null = null, lockWarned = false;
+/** Holds a screen wake lock while autopilot runs, and takes it again when the page comes back. */
+async function keepAwake() {
+  const want = pilot.state !== 'off', wl = (navigator as Navigator & { wakeLock?: { request(t: 'screen'): Promise<Lock> } }).wakeLock;
+  if (!want) { if (lock) { void lock.release(); lock = null; } return; }
+  if (lock && !lock.released) return;
+  if (!wl) { if (!lockWarned) { lockWarned = true; note('warn', 'This browser cannot keep the screen on. Turn off sleep in the system settings (see the README).'); } return; }
+  try { lock = await wl.request('screen'); } catch { if (!lockWarned && document.visibilityState === 'visible') { lockWarned = true; note('warn', 'The browser would not keep the screen on. Turn off sleep in the system settings.'); } }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void keepAwake(); });
+type Battery = { charging: boolean; addEventListener(t: 'chargingchange', f: () => void): void };
+let batteryWatched = false;
+/** Warns when the laptop runs on battery, where the browser can tell. */
+async function onBattery() {
+  const get = (navigator as Navigator & { getBattery?: () => Promise<Battery> }).getBattery; if (!get) return;
+  try {
+    const b = await get.call(navigator); const tell = () => { if (!b.charging && pilot.state !== 'off') note('warn', 'The laptop is on battery. Plug it in for a long set.'); };
+    tell(); if (!batteryWatched) { batteryWatched = true; b.addEventListener('chargingchange', tell); }
+  } catch { /* not allowed here */ }
+}
+/** Where autopilot has got to, saved every few seconds so a reload or a crash can carry on from there. */
+interface Progress { file: string; part: number; played: string[]; song: string | null; deck: DeckId | null; pos: number; at: number }
+let lastSave = 0;
+function saveProgress(now: number) {
+  if (pilot.state === 'off' || !pilotFile || now - lastSave < 5000) return; lastSave = now;
+  const st = pilot.status(), k = st.deck ? S[st.deck] : null;
+  const p: Progress = { file: pilotFile, part: pilot.part, played: pilot.played, song: st.song ? st.song.id : null, deck: st.deck, pos: k ? fresh(k) : 0, at: Date.now() };
+  try { localStorage.setItem('vibedj.progress', JSON.stringify(p)); } catch { /* storage blocked */ }
+  if (LOCAL) api('/api/autopilot/progress', p).catch(() => {});
+}
+/** Loads the song autopilot was playing, starts it where it was, and carries on with the set. */
+async function carryOn(p: Progress) {
+  let set: PlaySet; try { set = await getSet(p.file); } catch (e) { note('error', 'Could not carry on: ' + (e as Error).message); return; }
+  await awake();
+  const x = set.sections.flatMap((s) => s.songs).find((s) => s.id === p.song), k = S.a;
+  if (x && !S.a.on && !S.b.on && await fromLibrary(k, { id: x.id, rel: x.rel, title: x.title, artist: x.artist, folder: '', duration: x.duration, bpm: x.bpm, key: x.key })) {
+    seek(k, Math.max(0, p.pos - 2)); S.xf = 0; k.vol = 0.85; AU.apply(S); await setOn(k, true);
+  }
+  $<HTMLSelectElement>('apset').value = p.file;
+  await pilotDo('start', p.file, set.sections[p.part]?.id, p.played);
+}
+if (LOCAL) {
+  void (async () => {
+    let p: Progress | null = null;
+    try { p = JSON.parse(localStorage.getItem('vibedj.progress') || 'null') as Progress | null; } catch { p = null; }
+    const server = await api<Progress>('/api/autopilot/progress').catch(() => null);
+    if (server && (!p || server.at > p.at)) p = server;
+    if (!p || !p.file || Date.now() - p.at > 12 * 3600e3) return;
+    const mins = Math.round((Date.now() - p.at) / 60000), cp = p;
+    bus.toast({ id: 'carry', kind: 'info', ms: 0, title: 'Carry on with ' + p.file + '?', text: 'Autopilot was playing it ' + (mins < 1 ? 'just now' : mins + (mins === 1 ? ' minute' : ' minutes') + ' ago') + '. One click starts the same song where it was, with the same history.', action: { label: 'Carry on', run: () => void carryOn(cp) } });
+  })();
 }
 
 /** Esc while autopilot runs: stop its move, pause it, and leave the music playing. */
@@ -1185,7 +1242,7 @@ function logic() {
     AU.apply(S); moving = true;
   }
   if (plan && plan.run) { runPlan(plan); moving = true; }
-  pilot.step(); if (now - lastDog >= 100) { lastDog = now; dog.step(); } if (AU.ctx) watchOutput();
+  pilot.step(); saveProgress(now); if (now - lastDog >= 100) { lastDog = now; dog.step(); } if (AU.ctx) watchOutput();
 }
 try {
   // Timers in a worker keep running in a hidden tab, where the page's own timers slow down to once a second or less.

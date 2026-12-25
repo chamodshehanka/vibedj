@@ -1,8 +1,10 @@
 package server
 
 import (
+	"encoding/json"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,4 +42,28 @@ func (s *Server) Note(kind, text string) error {
 	defer f.Close()
 	_, err = fmt.Fprintf(f, "%s  %-5s  %s\n", now.Format("15:04:05"), kind, text)
 	return err
+}
+
+// progressFile holds where autopilot had got to, so a set can carry on after the browser or the laptop restarts.
+func progressFile() string { return filepath.Join(config.Dir(), "autopilot.json") }
+
+func (s *Server) progress(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost {
+		var raw json.RawMessage
+		if err := readBody(r, 64<<10, &raw); err != nil || !json.Valid(raw) {
+			fail(w, 400, "Bad JSON")
+			return
+		}
+		_ = os.MkdirAll(config.Dir(), 0o755)
+		writeJSON(w, 200, map[string]bool{"ok": os.WriteFile(progressFile(), raw, 0o644) == nil})
+		return
+	}
+	b, err := os.ReadFile(progressFile())
+	if err != nil || !json.Valid(b) {
+		fail(w, 404, "No set in progress")
+		return
+	}
+	w.Header().Set("content-type", "application/json")
+	w.Header().Set("cache-control", "no-store")
+	_, _ = w.Write(b)
 }

@@ -301,7 +301,7 @@ func start(cfg config.Config, quit func()) (*library.Library, *server.Server, er
 	lib := library.New(cfg.Music, config.Dir())
 	lib.Scan()
 	srv := server.New(cfg, lib)
-	srv.Version, srv.Quit = currentVersion(), quit
+	srv.Version, srv.Quit, srv.KeepAwake = currentVersion(), quit, &server.Awake{}
 	if _, err := srv.Start(); err != nil {
 		return nil, nil, err
 	}

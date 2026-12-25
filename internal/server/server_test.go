@@ -182,3 +182,20 @@ func TestEventLog(t *testing.T) {
 		t.Fatalf("%q %v", b, err)
 	}
 }
+
+func TestProgress(t *testing.T) {
+	t.Setenv("VIBEDJ_HOME", t.TempDir())
+	s, _ := setup(t)
+	if w := do(s, "GET", "/api/autopilot/progress", "localhost:4242", "", false); w.Code != 404 {
+		t.Fatal(w.Code)
+	}
+	if w := do(s, "POST", "/api/autopilot/progress", "localhost:4242", `{"file":"Party","song":"x","pos":12}`, true); w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+	if w := do(s, "GET", "/api/autopilot/progress", "localhost:4242", "", false); w.Code != 200 || !strings.Contains(w.Body.String(), `"pos":12`) {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if pilotState([]byte(`{"autopilot":{"state":"paused"}}`)) != "paused" || pilotState([]byte(`{"a":{}}`)) != "off" {
+		t.Fatal("pilot state")
+	}
+}

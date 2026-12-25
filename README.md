@@ -254,7 +254,16 @@ vibedj set check Party     # mistakes, songs too far apart in tempo to beat matc
 
 Mistakes name the section and the song, such as `section "dancing", song "x.mp3": not found in the music folder`. Then choose the set in the console's footer and press **Autopilot**. An agent can do the same with a console command (`{"t":"autopilot","action":"start","set":"Party"}`; also `pause`, `resume`, `next`, `section`, `stop` and `status`).
 
-Autopilot keeps time with the audio, not the screen, so it keeps mixing on the beat when the console's tab is hidden or the window is minimised. Keep the laptop awake and plugged in.
+### Safe to leave alone
+
+- **Silence watchdog.** If the room is silent for 3 seconds while autopilot should be playing, it starts the next song. If that doesn't work, it plays the set's `backup` song, which is decoded at the start and plays outside the decks. Once the decks play again, the backup fades out. A **pause for a speech** (from the phone remote, or the `speech` command) fades the music out and is never mistaken for a failure; `resume` brings it back.
+- **Event log.** Every rescue, speech and problem is written with its time to `~/.config/vibedj/logs/<date>.log`, and shown in the terminal.
+- **Loudness.** Each song's loudness is measured once (as in EBU R128) and saved with its analysis. When it loads, its trim is set so songs sound about equally loud, with room for two decks together. Turn off **Match loudness** in the footer to keep your own trim.
+- **Hidden tab.** Autopilot keeps time with the audio, not the screen, so it keeps mixing on the beat when the console's tab is hidden or the window is minimised.
+- **Staying awake.** While autopilot runs, the console holds a screen wake lock, and VibeDJ runs `caffeinate` on macOS or `systemd-inhibit` on Linux so the laptop doesn't sleep. It warns when the laptop is on battery. Also check the system settings: on macOS, *Battery > Options > Prevent automatic sleeping when the display is off* (on power adapter); on Windows, *Power & battery > Screen and sleep* set to *Never* when plugged in; on Linux, your desktop's power settings. Turn off screen savers that lock the session.
+- **Carry on after a reload or a crash.** Autopilot saves where it is every 5 seconds. Open the console again and press **Carry on**: the same song starts where it was, with the same history. Browsers block sound until someone clicks on the page, so that click is needed. To start a set with no click at all, run Chrome with `--autoplay-policy=no-user-gesture-required` (for example `open -a "Google Chrome" --args --autoplay-policy=no-user-gesture-required` on macOS).
+
+Browser limits: Chrome and Edge support everything here. Safari and Firefox have no battery information; Firefox before 126 and older Safari have no screen wake lock, so rely on the system settings.
 
 ## AI tracks with Lyria
 
