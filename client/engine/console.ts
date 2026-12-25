@@ -1157,7 +1157,7 @@ async function pilotDo(action: string, name?: string, section?: string, played: 
         rehearsal = { set: n, running: true, songs: 0, total: new Set(set.sections.flatMap((x) => x.songs.map((y) => y.id))).size, mixes: [], rescues: 0, longestSilence: 0, silence: 0, peak: 0, failed: [], at: Date.now() };
         lastSong = null; hows.clear(); postRehearsal();
       }
-      crowdRules.reset(); lastVoteAt = played.length;
+      crowdRules.reset(); lastVoteAt = played.length; bus.drop('carry');
       pilot.start(set, at, played); pilotFile = pilot.rehearse ? '' : n; dog.reset(); void loadBackup(set); void onBattery();
       bus.toast({ id: 'pilot', kind: 'ok', title: 'Autopilot is playing ' + (set.name || n), text: 'Touch any control to take it back. Esc takes over, and the music keeps playing.' });
       return { ok: true, msg: AU.ctx && AU.ctx.state !== 'running' ? 'Started, but the browser is holding the sound back: click the console once.' : 'Autopilot is playing ' + (set.name || n) + '.' };
@@ -1178,6 +1178,7 @@ function queueSong(id?: string): { ok: boolean; msg: string } {
   if (pilot.state === 'off' || !pilot.set) return { ok: false, msg: 'Autopilot is not on.' };
   const x = pilot.set.sections.flatMap((p) => p.songs).find((y) => y.id === id);
   if (!x) return { ok: false, msg: 'That song is not in the set. Use an id from get_set.' };
+  if (pilot.status().song?.id === x.id) return { ok: false, msg: x.title + ' is playing now.' };
   pilot.move(x.id, pilot.next ? 1 : 0); publishPilot();
   return { ok: true, msg: x.title + ' plays ' + (pilot.next ? 'after the song that is ready' : 'next') + '.' };
 }

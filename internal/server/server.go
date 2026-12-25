@@ -305,8 +305,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.mu.Lock()
 			if c, ok := s.waiting[b.CID]; ok {
 				delete(s.waiting, b.CID)
-				if len(b.Msg) > 300 {
-					b.Msg = b.Msg[:300]
+				// Long enough for autopilot's status and queue, which agents read through get_set.
+				if len(b.Msg) > 8000 {
+					b.Msg = b.Msg[:8000]
 				}
 				c <- ack{b.OK, b.Msg}
 			}
