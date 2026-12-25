@@ -39,6 +39,7 @@ type Server struct {
 	seq     int64
 	state   json.RawMessage
 	stateAt time.Time
+	check   json.RawMessage // the last preflight check, as the console reports it
 
 	// Crowd is set when phone voting is on. CrowdURLs are the addresses phones can use.
 	Crowd     crowd.Host
@@ -233,6 +234,27 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, 200, map[string]bool{"ok": s.Note(b.Kind, b.Text) == nil})
+	case p == "/api/preflight":
+		if r.Method == http.MethodPost {
+			var raw json.RawMessage
+			if err := readBody(r, 256<<10, &raw); err != nil {
+				fail(w, 400, "Bad JSON")
+				return
+			}
+			s.mu.Lock()
+			s.check = raw
+			s.mu.Unlock()
+			writeJSON(w, 200, map[string]bool{"ok": true})
+			return
+		}
+		s.mu.Lock()
+		c := s.check
+		s.mu.Unlock()
+		if c == nil {
+			fail(w, 404, "No check has run")
+			return
+		}
+		writeJSON(w, 200, c)
 	case p == "/api/autopilot/progress":
 		s.progress(w, r)
 	case p == "/api/events":

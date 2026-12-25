@@ -252,7 +252,7 @@ vibedj set show Party      # sections and songs
 vibedj set check Party     # mistakes, songs too far apart in tempo to beat match, too little music for a section's time
 ```
 
-Mistakes name the section and the song, such as `section "dancing", song "x.mp3": not found in the music folder`. Then choose the set in the console's footer and press **Autopilot**. An agent can do the same with a console command (`{"t":"autopilot","action":"start","set":"Party"}`; also `pause`, `resume`, `next`, `section`, `stop` and `status`).
+Mistakes name the section and the song, such as `section "dancing", song "x.mp3": not found in the music folder`. When the console is open, `set check` also has it read, decode and analyse every song, one at a time while the music plays, and lists songs that won't play or whose beat is hard to hear. What it learns is saved, so the songs load at once later and a second check is quick. The **Check set** button in the console's footer does the same. Then choose the set in the console's footer and press **Autopilot**. An agent can do the same with a console command (`{"t":"autopilot","action":"start","set":"Party"}`; also `pause`, `resume`, `next`, `section`, `stop` and `status`).
 
 ### Safe to leave alone
 

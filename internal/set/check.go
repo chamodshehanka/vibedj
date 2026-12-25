@@ -47,7 +47,7 @@ func Check(r Resolved) []Warning {
 			}
 		}
 		if unknown > 0 {
-			w = append(w, Warning{Section: p.ID, Msg: fmt.Sprintf("%d songs have no known length yet; load them once or run the full check with the console open", unknown)})
+			w = append(w, Warning{Section: p.ID, Msg: fmt.Sprintf("%d %s no known length yet; load them once or run the full check with the console open", unknown, map[bool]string{true: "song has", false: "songs have"}[unknown == 1])})
 		}
 		// A section with a start time lasts until the next one with a start time.
 		if p.From != "" {

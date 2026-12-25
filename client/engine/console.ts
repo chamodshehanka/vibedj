@@ -897,6 +897,7 @@ type AgentCmd =
   | { t: 'load'; cid: number; deck: string; id: string }
   | { t: 'go' | 'stop' | 'automix'; cid: number }
   | { t: 'autopilot'; cid: number; action: string; set?: string; section?: string }
+  | { t: 'preflight'; cid: number; set: string }
   | { t: 'say'; cid: number; text: string }
   | { t: 'crowd'; cid?: undefined; poll: CrowdPoll | null; reactions?: number[]; final?: boolean; url?: string };
 if (LOCAL) {
@@ -926,6 +927,7 @@ if (LOCAL) {
     if (c.t === 'go') { if (plan && !plan.run) { void go(true); ack(true, 'Fired on the next beat.'); } else ack(false, 'No plan is waiting for Go.'); }
     if (c.t === 'stop') { stopPlan('Your agent stopped the plan. You have every control.'); ack(true, 'Stopped.'); }
     if (c.t === 'automix') { void autoMix(); ack(true, 'Auto mix started.'); }
+    if (c.t === 'preflight') { if (checking) return ack(false, 'A check is already running.'); ack(true, 'Checking every song of ' + c.set + '.'); void preflight(c.set); }
     if (c.t === 'autopilot') { const r = await pilotDo(c.action, c.set, c.section); ack(r.ok, r.msg); }
   };
   // The server can stop while a song plays. Say so, and connect again when it is back.
@@ -1186,6 +1188,46 @@ if (LOCAL) {
   })();
 }
 
+/* ---------- preflight: prove every song of a set will play ---------- */
+interface Check { set: string; total: number; done: number; running: boolean; problems: { song: string; msg: string }[]; unsure: string[]; cached: number; at: number }
+let checking = false;
+/** Reads, decodes and analyses every song of a set, one at a time, and saves what it finds, so loading is instant later.
+ *  It runs beside the music and keeps only one song in memory. */
+async function preflight(name: string): Promise<Check | null> {
+  if (checking) return null; checking = true;
+  const r: Check = { set: name, total: 0, done: 0, running: true, problems: [], unsure: [], cached: 0, at: Date.now() };
+  const tell = () => { r.at = Date.now(); if (LOCAL) api('/api/preflight', r).catch(() => {}); bus.toast({ id: 'check', kind: r.running ? 'busy' : r.problems.length ? 'error' : r.unsure.length ? 'warn' : 'ok', title: r.running ? 'Checking ' + name + ': ' + r.done + ' of ' + r.total : r.problems.length ? name + ': ' + r.problems.length + ' songs will not play' : name + ': every song plays', text: r.running ? 'The music keeps playing.' : [...r.problems.slice(0, 3).map((p) => p.song + ': ' + p.msg), r.unsure.length ? 'Check the BPM of: ' + r.unsure.slice(0, 3).join(', ') + (r.unsure.length > 3 ? ' and ' + (r.unsure.length - 3) + ' more' : '') : ''].filter(Boolean).join('. '), ms: r.running ? 0 : 20000 }); };
+  try {
+    let set: PlaySet; try { set = await getSet(name); } catch (e) { r.problems.push({ song: name, msg: (e as Error).message }); return r; }
+    const all = [...set.sections.flatMap((s) => s.songs), ...set.backup].filter((x, i, a) => a.findIndex((y) => y.id === x.id) === i);
+    r.total = all.length; tell();
+    // Decoding needs no sound, so it uses its own offline context and works before anyone clicks the page.
+    const dec = new OfflineAudioContext(2, 1, 44100);
+    for (const x of all) {
+      try {
+        const [res, saved] = await Promise.all([fetch('/api/song/' + encodeURIComponent(x.id)), api<SavedAnalysis>('/api/analysis/' + encodeURIComponent(x.id)).catch(() => null)]);
+        if (!res.ok) throw Error('the file could not be read');
+        let buf: AudioBuffer | null = await dec.decodeAudioData(await res.arrayBuffer()).catch(() => { throw Error('it could not be decoded: use an unprotected MP3, M4A or WAV file'); });
+        if (buf.duration < 5) throw Error('it is shorter than 5 seconds');
+        const duration = buf.duration;
+        if (saved && saved.loud !== undefined) { r.cached++; if (saved.sure === false) r.unsure.push(x.rel); }
+        else {
+          const L = new Float32Array(buf.length); buf.copyFromChannel(L, 0); let R: Float32Array<ArrayBuffer> | null = null;
+          if (buf.numberOfChannels > 1) { R = new Float32Array(buf.length); buf.copyFromChannel(R, 1); } buf = null;
+          const a = await analyse(L, R, 44100); if (a.error) throw Error('the analysis failed');
+          if (!a.beat.sure) r.unsure.push(x.rel);
+          if (a.loud !== undefined && a.loud <= -60) throw Error('it is silent');
+          await api('/api/analysis/' + encodeURIComponent(x.id), { bpm: a.beat.bpm, first: a.beat.first, sure: a.beat.sure, drops: a.drops, loud: a.loud, map: packMap(a.map) }).catch(() => {});
+          await api('/api/meta', { id: x.id, bpm: x.bpm && Math.abs(x.bpm / a.beat.bpm - 1) < 0.2 ? x.bpm : a.beat.bpm, duration }).catch(() => {});
+        }
+        if (saved) await api('/api/meta', { id: x.id, bpm: 0, duration }).catch(() => {});
+      } catch (e) { r.problems.push({ song: x.rel, msg: (e as Error).message || 'it would not play' }); }
+      r.done++; tell();
+    }
+    return r;
+  } finally { r.running = false; checking = false; tell(); }
+}
+
 /** Esc while autopilot runs: stop its move, pause it, and leave the music playing. */
 function takeOver() {
   if (plan && planJob === pilotJob) stopPlan('You have every control.');
@@ -1194,6 +1236,7 @@ function takeOver() {
 if (LOCAL) {
   $('apwrap').hidden = false; $('apbtn').hidden = false; showPilot();
   $('apbtn').onclick = () => void pilotButton();
+  $('apcheck').hidden = false; $('apcheck').onclick = () => { const n = $<HTMLSelectElement>('apset').value; if (n) void preflight(n); else say('There are no sets yet. Run vibedj set to see where they go.'); };
   const sel = $<HTMLSelectElement>('apset');
   api<string[]>('/api/sets').then((names) => {
     let saved = ''; try { saved = localStorage.getItem('vibedj.set') || ''; } catch { /* storage blocked */ }

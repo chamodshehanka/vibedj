@@ -28,6 +28,7 @@ export function Console() {
       <button id="stagebtn">Stage screen</button>
       <button id="crowdbtn" hidden>Crowd vote</button>
       <label className="ph" id="apwrap" hidden>Set <select id="apset"></select></label>
+      <button id="apcheck" hidden title="Read and analyse every song of the set before the event">Check set</button>
       <button id="apbtn" hidden>Autopilot</button>
       <button id="help">Keys</button>
       </footer>

@@ -199,3 +199,22 @@ func TestProgress(t *testing.T) {
 		t.Fatal("pilot state")
 	}
 }
+
+func TestPreflight(t *testing.T) {
+	s, _ := setup(t)
+	if w := do(s, "GET", "/api/preflight", "localhost:4242", "", false); w.Code != 404 {
+		t.Fatal("a check before any ran", w.Code)
+	}
+	if w := do(s, "POST", "/api/preflight", "localhost:4242", `{"set":"Party","total":3,"done":3,"running":false,"problems":[]}`, true); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if w := do(s, "GET", "/api/preflight", "localhost:4242", "", false); w.Code != 200 || !strings.Contains(w.Body.String(), `"Party"`) {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if w := do(s, "POST", "/api/preflight", "localhost:4242", `{bad`, true); w.Code != 400 {
+		t.Fatal("bad JSON accepted", w.Code)
+	}
+	if w := do(s, "POST", "/api/preflight", "localhost:4242", `{}`, false); w.Code == 200 {
+		t.Fatal("a post without the header was accepted")
+	}
+}
