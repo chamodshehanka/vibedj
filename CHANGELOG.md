@@ -2,6 +2,13 @@
 
 VibeDJ uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. Before 1.0, a MINOR release can change settings or behaviour; PATCH releases only fix things.
 
+## Unreleased
+
+- Autopilot plays a whole set by itself: it loads the next song while one plays, mixes on a phrase before the song runs out, and does it again. It needs no AI and no internet. Touching a control takes it back, `Esc` takes over, and pausing never stops the music. A song that won't load is skipped.
+- Each mix suits the two songs: a beat matched blend with a bass swap when the tempos are within 8%, a clean fade when they aren't or a beat is unclear, a build and drop in lively sections, and play to the end for special songs.
+- Set files describe an event in sections that follow on, start at a time or start by hand. `vibedj set`, `vibedj set show` and `vibedj set check` list, show and check them. Paths outside the music folder are refused.
+- Moves, Auto mix and plans keep the beat when the console's tab is hidden. They used to stop with the screen.
+
 ## 0.6.0 (2026-12-25)
 
 - The console has a panel for every move: the AI's progress with a timer, the plan on a beat timeline with a playhead, Cancel, Go, Stop and Try again, ideas, and what you asked earlier. Auto mix and moves from agents show there too. It sits beside the decks and can be hidden.

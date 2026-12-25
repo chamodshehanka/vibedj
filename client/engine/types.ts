@@ -32,6 +32,8 @@ export interface Song {
   wrap: boolean;
   map: WaveMap;
   drops?: number[];
+  /** False when the beat was hard to hear, so autopilot fades instead of beat matching. */
+  sure?: boolean;
 }
 
 export interface Screen { g: CanvasRenderingContext2D; tx: { needsUpdate: boolean } }

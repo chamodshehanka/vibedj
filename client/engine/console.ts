@@ -13,6 +13,7 @@ import type {
   SavedAnalysis, Song, State, Step, WaveMap,
 } from './types';
 
+import { Autopilot, type Hands, type PlaySet } from './autopilot';
 import { asset } from '../lib/site';
 import { ANALYZER } from './threads.gen';
 
@@ -78,7 +79,8 @@ let booting: Promise<void> | null = null;
 const wake = () => booting || (booting = AU.boot().then(() => {
   for (const d of DECKS) {
     const k = S[d], c = AU.chan[d];
-    if (c) c.heard = (i) => { if (i.ended && k.on) { k.on = false; dirty = true; say('Deck ' + d.toUpperCase() + ' reached the end of the song.'); } };
+    // Each report from the audio thread also moves the timed moves on, so they keep the beat in a hidden tab.
+    if (c) c.heard = (i) => { if (i.ended && k.on) { k.on = false; dirty = true; if (pilot.state !== 'on') say('Deck ' + d.toUpperCase() + ' reached the end of the song.'); } logic(); };
     give(k);
   }
   AU.apply(S);
@@ -131,6 +133,7 @@ function sync(k: Deck, bars?: boolean): boolean {
 }
 async function autoMix() {
   await awake();
+  if (pilot.state === 'on') pilot.pause('You started Auto mix, so autopilot is paused. The music keeps playing.');
   if (plan) stopPlan();
   if (S.auto) { endAuto('stopped', 'You have every control.'); say('Auto mix stopped. You have every control.'); dirty = true; return; }
   const from = S.a.on && !S.b.on ? S.a : S.b.on && !S.a.on ? S.b : S.xf <= 0.5 ? S.a : S.b, to = from === S.a ? S.b : S.a;
@@ -173,7 +176,8 @@ function endAuto(stage: 'done' | 'stopped', words: string) { S.auto = null; bus.
 function stopPlan(msg?: string, stage: 'done' | 'stopped' = 'stopped') {
   if (plan) bus.update(planJob, { stage, say: msg || 'Stopped. You have every control.' });
   plan = null; ramps.clear(); showPlan(); if (msg) say(msg); dirty = true; }
-async function arm(p: Plan, job = 0) {
+async function arm(p: Plan, job = 0, byPilot = false) {
+  if (!byPilot && pilot.state === 'on') pilot.pause('A move from someone else took over, so autopilot is paused. The music keeps playing.');
   if (S.auto) endAuto('stopped', 'A new plan took over.'); if (plan) stopPlan(undefined, 'stopped'); ramps.clear(); planJob = job;
   bus.update(job, { stage: p.steps.length ? 'ready' : 'done', say: p.say, steps: p.steps, beats: lasts(p.steps), go: () => void go(true), stop: () => stopPlan('Stopped. You have every control.') });
   plan = p.steps.length ? { ...p, i: 0, beat: 0, run: false, taken: new Set(), bpm: 120, ct: 0 } : null; showPlan();
@@ -215,7 +219,7 @@ function runPlan(p: Running) {
   hush = false;
   for (const [key, q] of ramps) { const u = clamp((p.beat - q.b) / q.n); write(key, q.from + (q.to - q.from) * u); if (u >= 1) ramps.delete(key); }
   AU.apply(S);
-  if (p.i >= p.steps.length && !ramps.size) { const l = lead(); stopPlan('Done. ' + (l ? 'Deck ' + l.d.toUpperCase() + ' is leading. What next?' : 'Nothing is playing now.'), 'done'); }
+  if (p.i >= p.steps.length && !ramps.size) { const l = lead(); stopPlan('Done. ' + (l ? 'Deck ' + l.d.toUpperCase() + ' is leading.' + (pilot.state === 'on' ? '' : ' What next?') : 'Nothing is playing now.'), 'done'); }
 }
 /** What the AI sees: a short summary of both decks. */
 function facts() {
@@ -419,7 +423,7 @@ async function load(k: Deck, file: AudioFile | undefined, from?: LibrarySong, sa
     if (S.auto && (S.auto.from === k || S.auto.to === k)) endAuto('stopped', 'A new song was loaded.'); if (plan) stopPlan();
     const known = from && from.bpm && Math.abs(from.bpm / a.beat.bpm - 1) < 0.2 ? from.bpm : a.beat.bpm;
     if (AU.chan[k.d]) send(k, { free: true }); // Let the old song go before handing over the new one.
-    adopt(k, { L: a.L, R: a.R, len, sr, bpm: known, first: a.beat.first, wrap: false, map: a.map, drops: a.drops }, file.name.replace(/\.[^.]+$/, ''));
+    adopt(k, { L: a.L, R: a.R, len, sr, bpm: known, first: a.beat.first, wrap: false, map: a.map, drops: a.drops, sure: a.beat.sure }, file.name.replace(/\.[^.]+$/, ''));
     k.libId = from ? from.id : null; k.prompt = from && from.tags && from.tags.length ? from.tags : undefined;
     if (from && LOCAL) {
       api('/api/meta', { id: from.id, bpm: known, duration }).catch(() => {});
@@ -817,9 +821,11 @@ addEventListener('keydown', (e) => {
     padHold.set(c, setTimeout(() => { padHold.delete(c); padClear(S[d], n); }, 650)); void padDown(S[d], n); return;
   }
   if (c === 'Space') { e.preventDefault(); if (plan && !plan.run) void go(true); else say(plan ? 'A plan is already running. Esc stops it.' : 'Nothing is waiting for Go. Ask for a move "on my go" first.'); return; }
+  if (c === 'Enter' && e.shiftKey) { e.preventDefault(); void pilotButton(); return; }
   if (c === 'Enter') { e.preventDefault(); void autoMix(); return; }
   if (c === 'Escape' && !$('lib').hidden) { toggleLib(false); return; }
   if (c === 'Escape' && asking) { cancelAsk(); return; }
+  if (c === 'Escape' && pilot.state === 'on') { takeOver(); return; }
   if (c === 'Escape' && S.auto) { void autoMix(); return; }
   if (c === 'Escape' && plan) { stopPlan('Stopped. You have every control.'); return; }
   if (c === 'ArrowDown') { e.preventDefault(); grab('xf'); nudge('xf', 0.5); return; }
@@ -878,6 +884,7 @@ type AgentCmd =
   | { t: 'plan'; cid: number; plan: unknown }
   | { t: 'load'; cid: number; deck: string; id: string }
   | { t: 'go' | 'stop' | 'automix'; cid: number }
+  | { t: 'autopilot'; cid: number; action: string; set?: string; section?: string }
   | { t: 'say'; cid: number; text: string }
   | { t: 'crowd'; cid?: undefined; poll: CrowdPoll | null; reactions?: number[]; final?: boolean; url?: string };
 if (LOCAL) {
@@ -907,6 +914,7 @@ if (LOCAL) {
     if (c.t === 'go') { if (plan && !plan.run) { void go(true); ack(true, 'Fired on the next beat.'); } else ack(false, 'No plan is waiting for Go.'); }
     if (c.t === 'stop') { stopPlan('Your agent stopped the plan. You have every control.'); ack(true, 'Stopped.'); }
     if (c.t === 'automix') { void autoMix(); ack(true, 'Auto mix started.'); }
+    if (c.t === 'autopilot') { const r = await pilotDo(c.action, c.set, c.section); ack(r.ok, r.msg); }
   };
   // The server can stop while a song plays. Say so, and connect again when it is back.
   const listen = () => {
@@ -918,7 +926,7 @@ if (LOCAL) {
     };
   };
   listen();
-  setInterval(() => { if (document.visibilityState !== 'hidden' || S.a.on || S.b.on) api('/api/state', facts()).catch(() => {}); }, 1500);
+  setInterval(() => { if (document.visibilityState !== 'hidden' || S.a.on || S.b.on) api('/api/state', { ...facts(), autopilot: pilot.state === 'off' ? null : pilot.status() }).catch(() => {}); }, 1500);
 }
 
 /* ---------- crowd voting (vibedj --crowd) ---------- */
@@ -970,6 +978,88 @@ if (LOCAL) {
 }
 void crowdOn;
 
+/* ---------- autopilot ---------- */
+/* Plays a whole set by itself. The decisions are in autopilot.ts; these are its hands on the console. */
+let pilotJob = 0;
+const hands: Hands = {
+  now: clock,
+  minutes: () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60; },
+  deck: (d) => {
+    const k = S[d]; k.pos = fresh(k); const b = beatAt(k);
+    return {
+      d, on: k.on, song: k.libId ?? null, beat: b,
+      // A demo loop never ends, so mix out of it soon.
+      endBeat: k.song.wrap ? b + 64 : (dur(k) - k.song.first) * k.song.bpm / 60,
+      facts: { d, bpm: k.song.bpm, tempo: k.tempo, sure: k.song.sure !== false, dropPad: k.tags[2] === 'drop' },
+    };
+  },
+  load: (d, x) => fromLibrary(S[d], { id: x.id, rel: x.rel, title: x.title, artist: x.artist, folder: '', duration: x.duration, bpm: x.bpm, key: x.key }),
+  run: (t) => { pilotJob = bus.start({ who: 'Autopilot', text: t.reason, stage: 'ready' }); void arm(t.plan, pilotJob, true); },
+  moving: () => !!plan,
+  say,
+};
+const pilot = new Autopilot(hands);
+function showPilot() {
+  const b = $<HTMLButtonElement>('apbtn'), st = pilot.state;
+  b.textContent = st === 'on' ? 'Autopilot on' : st === 'paused' ? 'Autopilot paused' : 'Autopilot';
+  b.setAttribute('aria-pressed', String(st === 'on'));
+  b.title = st === 'off' ? 'Play the chosen set by itself (Shift+Enter)' : st === 'on' ? 'Pause autopilot. The music keeps playing (Shift+Enter)' : 'Carry on with the set (Shift+Enter)';
+}
+pilot.onChange = showPilot;
+/** Fetches a set from the server, with its songs found in the music folder. */
+async function getSet(name: string): Promise<PlaySet> {
+  const r = await fetch('/api/set/' + encodeURIComponent(name)), j = await r.json().catch(() => ({})) as { set?: PlaySet; error?: string; problems?: { section?: string; song?: string; msg: string }[] };
+  if (r.ok && j.set) return j.set;
+  const ps = (j.problems || []).map((p) => [p.section && 'section ' + p.section, p.song && 'song ' + p.song].filter(Boolean).join(', ') + (p.section || p.song ? ': ' : '') + p.msg);
+  throw Error(ps.length ? ps.slice(0, 3).join('. ') + (ps.length > 3 ? '. And ' + (ps.length - 3) + ' more: run vibedj set check ' + name : '') : j.error || 'Could not read the set');
+}
+/** What the button, the keyboard and agents ask autopilot to do. */
+async function pilotDo(action: string, name?: string, section?: string): Promise<{ ok: boolean; msg: string }> {
+  switch (action) {
+    case 'start': {
+      const n = name || $<HTMLSelectElement>('apset').value;
+      if (!n) return { ok: false, msg: 'There are no sets yet. Make one in ' + 'the sets folder; run vibedj set to see where.' };
+      let set: PlaySet;
+      try { set = await getSet(n); } catch (e) { bus.toast({ id: 'pilot', kind: 'error', title: 'Set ' + n + ' has problems', text: (e as Error).message, ms: 0 }); return { ok: false, msg: (e as Error).message }; }
+      await awake();
+      const at = section ? Math.max(0, set.sections.findIndex((x) => x.id === section)) : 0;
+      if (S.auto) endAuto('stopped', 'Autopilot took over.'); if (plan) stopPlan();
+      pilot.start(set, at);
+      bus.toast({ id: 'pilot', kind: 'ok', title: 'Autopilot is playing ' + (set.name || n), text: 'Touch any control to take it back. Esc takes over, and the music keeps playing.' });
+      return { ok: true, msg: AU.ctx && AU.ctx.state !== 'running' ? 'Started, but the browser is holding the sound back: click the console once.' : 'Autopilot is playing ' + (set.name || n) + '.' };
+    }
+    case 'pause': pilot.pause(); return { ok: true, msg: 'Paused. The music keeps playing.' };
+    case 'resume': pilot.resume(); return { ok: pilot.state === 'on', msg: pilot.state === 'on' ? 'Autopilot is back on.' : 'Autopilot is not running. Start a set first.' };
+    case 'next': if (pilot.state !== 'on') return { ok: false, msg: 'Autopilot is not on.' }; pilot.skip(); return { ok: true, msg: 'Mixing into the next song soon.' };
+    case 'section': return section && pilot.section(section) ? { ok: true, msg: 'Starting ' + section + ' at the next phrase.' } : { ok: false, msg: 'No section with that id in this set.' };
+    case 'stop': pilot.stop(); return { ok: true, msg: 'Autopilot is off. The music keeps playing.' };
+    case 'status': return { ok: true, msg: JSON.stringify(pilot.status()) };
+  }
+  return { ok: false, msg: 'Use start, pause, resume, next, section, stop or status.' };
+}
+function pilotButton() {
+  if (pilot.state === 'on') return pilotDo('pause');
+  if (pilot.state === 'paused') return pilotDo('resume');
+  return pilotDo('start');
+}
+/** Esc while autopilot runs: stop its move, pause it, and leave the music playing. */
+function takeOver() {
+  if (plan && planJob === pilotJob) stopPlan('You have every control.');
+  pilot.pause('You took over. Autopilot is paused, and the music keeps playing.');
+}
+if (LOCAL) {
+  $('apwrap').hidden = false; $('apbtn').hidden = false; showPilot();
+  $('apbtn').onclick = () => void pilotButton();
+  const sel = $<HTMLSelectElement>('apset');
+  api<string[]>('/api/sets').then((names) => {
+    let saved = ''; try { saved = localStorage.getItem('vibedj.set') || ''; } catch { /* storage blocked */ }
+    for (const n of names) { const o = document.createElement('option'); o.value = o.textContent = n; sel.append(o); }
+    if (!names.length) { const o = document.createElement('option'); o.value = ''; o.textContent = 'No sets yet'; sel.append(o); }
+    if (names.includes(saved)) sel.value = saved;
+  }).catch(() => {});
+  sel.addEventListener('change', () => { try { localStorage.setItem('vibedj.set', sel.value); } catch { /* storage blocked */ } });
+}
+
 /* ---------- frame ---------- */
 /* ---------- stage screen ---------- */
 /* The stage page (/stage/) listens on this channel. Same computer, same browser, no server and no AI tokens. */
@@ -1010,23 +1100,38 @@ $('stagebtn').onclick = () => { window.open(asset('stage/') + location.search, '
     const u = new URL(location.href); u.searchParams.delete('theme'); location.replace(u.href);
   });
 }
-let last = performance.now(), frame = 0;
-function tick(now: number) {
-  requestAnimationFrame(tick); const dt = Math.min(0.1, (now - last) / 1000); last = now; let busy = false;
-  if (now - lastStage > 50) { lastStage = now; sendStage(); }
+let last = performance.now(), frame = 0, lastLogic = 0, moving = false;
+/** Everything that has to happen on time: deck positions, Auto mix, plans and autopilot. It runs on each report from the
+ *  audio thread, on a timer in a worker and on each frame, so it keeps going when the tab is hidden and frames stop. */
+function logic() {
+  const now = performance.now(); if (now - lastLogic < 8) return; lastLogic = now;
   for (const d of DECKS) {
     const k = S[d], c = AU.ctx && AU.chan[d];
-    if (c && k.ready && c.info.seq === k.seq && (k.on || k.hold || k.preview || Math.abs(c.info.v) > 0.001)) { k.pos = fresh(k); busy = true; }
-    const l = c ? AU.level(d) : 0; k.lvl = Math.max(l, k.lvl - dt * 1.8); if (k.lvl > 0.005) busy = true; else k.lvl = 0;
+    if (c && k.ready && c.info.seq === k.seq && (k.on || k.hold || k.preview || Math.abs(c.info.v) > 0.001)) { k.pos = fresh(k); moving = true; }
   }
   if (S.auto) {
     const A = S.auto, f = A.from, t = A.to;
     const p = clamp((clock() - A.t0) * bpm(f) / 60 / 32), e = p * p * (3 - 2 * p), sw = clamp((p - 0.47) * 16);
     if (A.own.has('xf')) S.xf = f.d === 'a' ? e : 1 - e; if (A.own.has('l' + f.d)) f.low = 0.5 * (1 - sw); if (A.own.has('l' + t.d)) t.low = 0.5 * sw;
     if (p >= 1) { endAuto('done', 'Deck ' + t.d.toUpperCase() + ' is playing. Deck ' + f.d.toUpperCase() + ' is free.'); void setOn(f, false); f.low = 0.5; say('Mix done. Deck ' + t.d.toUpperCase() + ' is playing, deck ' + f.d.toUpperCase() + ' is free.'); }
-    AU.apply(S); busy = true;
+    AU.apply(S); moving = true;
   }
-  if (plan && plan.run) { runPlan(plan); busy = true; }
+  if (plan && plan.run) { runPlan(plan); moving = true; }
+  pilot.step();
+}
+try {
+  // Timers in a worker keep running in a hidden tab, where the page's own timers slow down to once a second or less.
+  const beat = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 25)'], { type: 'text/javascript' })));
+  beat.onmessage = () => logic();
+} catch { /* no workers: the audio thread's reports still drive it */ }
+function tick(now: number) {
+  requestAnimationFrame(tick); const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  logic(); let busy = moving; moving = false;
+  if (now - lastStage > 50) { lastStage = now; sendStage(); }
+  for (const d of DECKS) {
+    const k = S[d], c = AU.ctx && AU.chan[d];
+    const l = c ? AU.level(d) : 0; k.lvl = Math.max(l, k.lvl - dt * 1.8); if (k.lvl > 0.005) busy = true; else k.lvl = 0;
+  }
   if (holdKeys(dt)) busy = true;
   const G = V[vw], s = still ? 1 : 1 - Math.exp(-dt * 7);
   for (const [n, v] of [['x', G[0]], ['z', G[1]], ['w', G[2]], ['d', G[3]]] as const) { if (Math.abs(v - cur[n]) > 0.005) { cur[n] += (v - cur[n]) * s; busy = true; } else cur[n] = v; }
@@ -1042,4 +1147,4 @@ function tick(now: number) {
 ink(); $('wait').hidden = true; $('dh').setAttribute('autofocus', ''); requestAnimationFrame(tick);
 if (document.fonts) Promise.all(['600', '700'].map((w) => document.fonts.load(w + ' 40px "Saira Semi Condensed"'))).then(ink, () => {});
 /** For tests and debugging in the browser console. */
-window.__dj = { bus, analyse, loading, arm, go, clean, facts, ask, plan: () => plan, fresh, S, V, cam, AU, load, hits, T };
+window.__dj = { bus, pilot, analyse, loading, arm, go, clean, facts, ask, plan: () => plan, fresh, S, V, cam, AU, load, hits, T };

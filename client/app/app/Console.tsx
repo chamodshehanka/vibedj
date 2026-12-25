@@ -26,6 +26,8 @@ export function Console() {
       <label className="ph">Theme <select id="theme"></select></label>
       <button id="stagebtn">Stage screen</button>
       <button id="crowdbtn" hidden>Crowd vote</button>
+      <label className="ph" id="apwrap" hidden>Set <select id="apset"></select></label>
+      <button id="apbtn" hidden>Autopilot</button>
       <button id="help">Keys</button>
       </footer>
       <dialog id="dlg" aria-labelledby="dh"><h2 id="dh" tabIndex={-1} autoFocus>Keys and controls</h2>
@@ -63,6 +65,8 @@ export function Console() {
       <tr><th scope="row">Go</th><td><kbd>Space</kbd></td></tr>
       <tr><th scope="row">Stop the plan</th><td><kbd>Esc</kbd></td></tr>
       <tr><th scope="row">Auto mix</th><td><kbd>Enter</kbd></td></tr>
+      <tr><th scope="row">Autopilot on, pause</th><td><kbd>Shift</kbd> + <kbd>Enter</kbd></td></tr>
+      <tr><th scope="row">Take over from autopilot</th><td><kbd>Esc</kbd></td></tr>
       <tr><th scope="row">Type a vibe</th><td><kbd>B</kbd></td></tr>
       <tr><th scope="row">Music library</th><td><kbd>{"\\"}</kbd></td></tr>
       </tbody></table>

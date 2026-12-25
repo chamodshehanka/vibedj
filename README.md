@@ -69,7 +69,7 @@ Hold several at once. EQ, filter, volume, tempo and crossfader keys move while h
 | Tempo down, up | `5` `6` | `-` `=` |
 | Headphones | `` ` `` | `/` |
 
-Crossfader `←` `→` (hold), `↓` to centre. `Space` fires a move waiting for Go, `Esc` stops it, `Enter` runs Auto mix, `B` jumps to the prompt box. Hold a pad key to clear that cue.
+Crossfader `←` `→` (hold), `↓` to centre. `Space` fires a move waiting for Go, `Esc` stops it, `Enter` runs Auto mix, `Shift` `Enter` turns autopilot on or pauses it, `B` jumps to the prompt box. Hold a pad key to clear that cue.
 
 Keys use their physical position, so the layout is the same on any keyboard language.
 
@@ -199,6 +199,63 @@ vibedj --crowd-cloud https://YOUR-SERVICE.run.app
 - Votes are one per browser. A whole hall can share one address, so the limit per address is high and a determined person could vote more than once.
 - After the event: `gcloud run services delete vibedj-crowd --region asia-south1`.
 
+## Autopilot: play a whole set by itself
+
+Autopilot plays a prepared set with nobody at the console. While one deck plays, it loads the next song on the other, mixes on a phrase before the song runs out, and does it again. It needs no AI and no internet, so a dropped connection changes nothing the room hears.
+
+A person always wins. Touch any control and autopilot lets go of it. `Esc` takes over completely: autopilot pauses and the music keeps playing. Starting Auto mix or a move of your own pauses it too. Press **Autopilot** again, or `Shift` `Enter`, to carry on.
+
+How it mixes depends on the two songs:
+
+| The two songs | What autopilot does |
+| --- | --- |
+| Tempos within 8% | Beat matched blend with a bass swap, then eases back to the new song's own tempo |
+| Tempos further apart, or a beat that is hard to hear | Fades out on a phrase, then starts the next song cleanly. Two beats that don't line up are never heard together |
+| A lively (`building`) section, and the next song has a drop | Builds for 4 bars, then drops into it |
+| A section with `"mix": "none"`, such as a first dance | Plays to the end, a short pause, then the next song |
+
+A song that won't load is skipped. When a section runs out of songs it moves on to the next one, or plays its songs again while it waits for a section that starts by hand or at a set time.
+
+### Set files
+
+A set describes the event in sections. Put it in `~/.config/vibedj/sets/<name>.json` (`vibedj set` shows the folder):
+
+```json
+{
+  "name": "Party",
+  "sections": [
+    { "id": "arrival", "from": "18:30", "songs": ["folder:Arrival"], "vibe": "calm", "blendBeats": 64 },
+    { "id": "first-dance", "start": "manual", "songs": ["Artist - Song.mp3"], "mix": "none" },
+    { "id": "dancing", "songs": ["folder:Dance", "search:remix"], "order": "list", "blendBeats": 32 }
+  ],
+  "backup": "folder:Backup"
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | The section's name, used in messages and to start it by hand |
+| `from` | A time of day, `"18:30"`. The section takes over at the first mix after that time |
+| `start` | `"manual"` waits for someone to start it. With neither `from` nor `start`, a section follows the one before |
+| `songs` | Files (`"Folder/Artist - Song.mp3"`, or a file name alone when only one song has it), whole folders (`"folder:Dance"`, with the folders inside it) or a search (`"search:remix"`). Everything is inside the music folder; paths outside it are refused |
+| `order` | `"list"` plays them in the order written. `"auto"` is for the song picker, which is coming; until then it also plays them in order |
+| `vibe` | `calm`, `steady` or `building` |
+| `blendBeats` | How long a blend lasts, 4 to 128 beats. 32 is 8 bars |
+| `mix` | `auto` (the default), `blend`, `fade`, `drop` or `none` |
+| `backup` | A song or folder for emergencies |
+
+Check a set before the event:
+
+```bash
+vibedj set                 # list your sets
+vibedj set show Party      # sections and songs
+vibedj set check Party     # mistakes, songs too far apart in tempo to beat match, too little music for a section's time
+```
+
+Mistakes name the section and the song, such as `section "dancing", song "x.mp3": not found in the music folder`. Then choose the set in the console's footer and press **Autopilot**. An agent can do the same with a console command (`{"t":"autopilot","action":"start","set":"Party"}`; also `pause`, `resume`, `next`, `section`, `stop` and `status`).
+
+Autopilot keeps time with the audio, not the screen, so it keeps mixing on the beat when the console's tab is hidden or the window is minimised. Keep the laptop awake and plugged in.
+
 ## AI tracks with Lyria
 
 Google shut down Lyria RealTime, its live music model, on 15 December 2026, so VibeDJ makes AI tracks before the set and you mix them live like any other song.
@@ -252,7 +309,7 @@ Patch (`0.3.1`) is for fixes, minor (`0.4.0`) for new features, major (`1.0.0`) 
 
 ```bash
 make build      # bundles client/ into web/dist, then builds ./vibedj
-make test
+make test       # Go tests, and the console's engine tests (cd client && npm test)
 ./vibedj --music ~/Music/DJ
 make release    # binaries for macOS, Linux and Windows in dist/ (versioned from the latest git tag)
 ```
