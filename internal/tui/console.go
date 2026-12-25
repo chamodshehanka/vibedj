@@ -51,9 +51,37 @@ type deck struct {
 }
 
 type decks struct {
-	A  deck    `json:"a"`
-	B  deck    `json:"b"`
-	XF float64 `json:"xf"`
+	A         deck    `json:"a"`
+	B         deck    `json:"b"`
+	XF        float64 `json:"xf"`
+	Autopilot *pilot  `json:"autopilot"`
+}
+
+// pilot is autopilot as the console reports it.
+type pilot struct {
+	State      string     `json:"state"`
+	Set        string     `json:"set"`
+	Section    string     `json:"section"`
+	Song       *pilotSong `json:"song"`
+	Next       *pilotSong `json:"next"`
+	MixIn      *float64   `json:"mixIn"`
+	Transition string     `json:"transition"`
+	Note       string     `json:"note"`
+}
+
+type pilotSong struct {
+	Title  string `json:"title"`
+	Artist string `json:"artist"`
+}
+
+func (s *pilotSong) String() string {
+	if s == nil {
+		return "choosing"
+	}
+	if s.Artist != "" {
+		return s.Artist + " - " + s.Title
+	}
+	return s.Title
 }
 
 type screen int
@@ -312,6 +340,20 @@ func (m model) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	case "m":
 		return m, m.send(map[string]any{"t": "automix"}, 4*time.Second)
+	case "a":
+		// The same as the Autopilot button: start the chosen set, pause it, or carry on.
+		action := "start"
+		if p := m.d.Autopilot; m.have && p != nil {
+			switch p.State {
+			case "on":
+				action = "pause"
+			case "paused":
+				action = "resume"
+			}
+		}
+		return m, m.send(map[string]any{"t": "autopilot", "action": action}, 8*time.Second)
+	case "n":
+		return m, m.send(map[string]any{"t": "autopilot", "action": "next"}, 4*time.Second)
 	case "g":
 		return m, m.send(map[string]any{"t": "go"}, 4*time.Second)
 	case "x":
@@ -429,6 +471,7 @@ func (m model) drawDecks(w, room int) []string {
 	at := int(math.Round(math.Max(0, math.Min(1, m.d.XF)) * float64(n-1)))
 	fader := m.look.fg(0).Bold(true).Render("A ") + faint.Render(strings.Repeat("─", at)) + bold.Render("█") + faint.Render(strings.Repeat("─", n-1-at)) + m.look.fg(deckB(m.look)).Bold(true).Render(" B")
 	rows = append(rows, strings.Repeat(" ", max(0, (w-lipgloss.Width(fader))/2))+fader)
+	rows = append(rows, m.drawPilot(w)...)
 	rows = append(rows, m.poll(w)...)
 	return append(rows, m.activity(w, room-len(rows))...)
 }
@@ -672,6 +715,10 @@ func (m model) footer(w int) []string {
 		add("p", "prompt")
 		add("/", "songs")
 		add("m", "auto mix")
+		add("a", "autopilot")
+		if p := m.d.Autopilot; m.have && p != nil && p.State == "on" {
+			add("n", "next song")
+		}
 		add("g", "go")
 		add("x", "stop plan")
 		add("o", "console")
@@ -717,4 +764,24 @@ func Run(o Options) error {
 		return nil
 	}
 	return err
+}
+
+// drawPilot shows what autopilot is doing: the set, the song, what comes next and when the mix starts.
+func (m model) drawPilot(w int) []string {
+	p := m.d.Autopilot
+	if !m.have || p == nil || p.State == "off" {
+		return nil
+	}
+	state := map[string]string{"on": "Autopilot", "paused": "Autopilot paused"}[p.State]
+	head := m.look.fg(3).Bold(true).Render("● "+state) + faint.Render("  "+Clean(p.Set)+" · "+Clean(p.Section))
+	now := "  " + bold.Render(cut(Clean(p.Song.String()), w-4))
+	next := "  Next: " + Clean(p.Next.String())
+	if p.MixIn != nil {
+		next += faint.Render(fmt.Sprintf("  · mix in %.0f beats", *p.MixIn))
+	}
+	out := []string{"", head, now, cut(next, w)}
+	if p.Transition != "" {
+		out = append(out, faint.Render("  "+cut(Clean(p.Transition), w-2)))
+	}
+	return out
 }

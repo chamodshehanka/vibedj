@@ -69,7 +69,7 @@ Hold several at once. EQ, filter, volume, tempo and crossfader keys move while h
 | Tempo down, up | `5` `6` | `-` `=` |
 | Headphones | `` ` `` | `/` |
 
-Crossfader `←` `→` (hold), `↓` to centre. `Space` fires a move waiting for Go, `Esc` stops it, `Enter` runs Auto mix, `B` jumps to the prompt box. Hold a pad key to clear that cue.
+Crossfader `←` `→` (hold), `↓` to centre. `Space` fires a move waiting for Go, `Esc` stops it, `Enter` runs Auto mix, `Shift` `Enter` turns autopilot on or pauses it, `B` jumps to the prompt box. Hold a pad key to clear that cue.
 
 Keys use their physical position, so the layout is the same on any keyboard language.
 
@@ -101,7 +101,7 @@ Each prompt is one call of about 2,000 tokens. API keys are billed by each provi
 
 ## Let an agent DJ (MCP)
 
-`vibedj mcp` is an MCP server. It starts the console too, if it isn't already running. Its tools are `get_state`, `list_songs`, `load_song`, `run_plan`, `go`, `stop` and `auto_mix`. `run_plan` sends a whole timed move in one call, which keeps the agent's token use low. The agent can't load onto the deck that is playing.
+`vibedj mcp` is an MCP server. It starts the console too, if it isn't already running. Its tools are `get_state`, `list_songs`, `load_song`, `run_plan`, `go`, `stop` and `auto_mix`, and for autopilot `get_set`, `autopilot`, `queue_song` and `set_section`. `queue_song` takes only songs of the set that is playing. `run_plan` sends a whole timed move in one call, which keeps the agent's token use low. The agent can't load onto the deck that is playing.
 
 **Claude Code**
 
@@ -199,6 +199,105 @@ vibedj --crowd-cloud https://YOUR-SERVICE.run.app
 - Votes are one per browser. A whole hall can share one address, so the limit per address is high and a determined person could vote more than once.
 - After the event: `gcloud run services delete vibedj-crowd --region asia-south1`.
 
+## Autopilot: play a whole set by itself
+
+Autopilot plays a prepared set with nobody at the console. While one deck plays, it loads the next song on the other, mixes on a phrase before the song runs out, and does it again. It needs no AI and no internet, so a dropped connection changes nothing the room hears.
+
+A person always wins. Touch any control and autopilot lets go of it. `Esc` takes over completely: autopilot pauses and the music keeps playing. Starting Auto mix or a move of your own pauses it too. Press **Autopilot** again, or `Shift` `Enter`, to carry on.
+
+How it mixes depends on the two songs:
+
+| The two songs | What autopilot does |
+| --- | --- |
+| Tempos within 8% | Beat matched blend with a bass swap, then eases back to the new song's own tempo |
+| Tempos further apart, or a beat that is hard to hear | Fades out on a phrase, then starts the next song cleanly. Two beats that don't line up are never heard together |
+| A lively (`building`) section, and the next song has a drop | Builds for 4 bars, then drops into it |
+| A section with `"mix": "none"`, such as a first dance | Plays to the end, a short pause, then the next song |
+
+A song that won't load is skipped. When a section runs out of songs it moves on to the next one, or plays its songs again while it waits for a section that starts by hand or at a set time.
+
+### Set files
+
+A set describes the event in sections. Put it in `~/.config/vibedj/sets/<name>.json` (`vibedj set` shows the folder):
+
+```json
+{
+  "name": "Party",
+  "sections": [
+    { "id": "arrival", "from": "18:30", "songs": ["folder:Arrival"], "vibe": "calm", "blendBeats": 64 },
+    { "id": "first-dance", "start": "manual", "songs": ["Artist - Song.mp3"], "mix": "none" },
+    { "id": "dancing", "songs": ["folder:Dance", "search:remix"], "order": "list", "blendBeats": 32 }
+  ],
+  "backup": "folder:Backup"
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | The section's name, used in messages and to start it by hand |
+| `from` | A time of day, `"18:30"`. The section takes over at the first mix after that time |
+| `start` | `"manual"` waits for someone to start it. With neither `from` nor `start`, a section follows the one before |
+| `songs` | Files (`"Folder/Artist - Song.mp3"`, or a file name alone when only one song has it), whole folders (`"folder:Dance"`, with the folders inside it) or a search (`"search:remix"`). Everything is inside the music folder; paths outside it are refused |
+| `order` | `"list"` plays them in the order written. `"auto"` picks the best next song each time: a close tempo, a key that goes with it, no artist twice in a row, and faster or slower for the section's `vibe`. It always picks the same way, so a rehearsal plays what the event will play, and the panel says why each song was picked |
+| `vibe` | `calm`, `steady` or `building` |
+| `votes` | `false` to ignore crowd votes in this section |
+| `blendBeats` | How long a blend lasts, 4 to 128 beats. 32 is 8 bars |
+| `mix` | `auto` (the default), `blend`, `fade`, `drop` or `none` |
+| `backup` | A song or folder for emergencies |
+| `votes` (for the whole set) | `{"every": 4, "seconds": 45}` opens a crowd vote by itself after every 4 songs, when phone voting is on |
+
+While autopilot plays, a crowd vote steers it instead of asking the AI: **Hype it up** and **Keep it chill** lean the next two picks faster or calmer, **Drop it!** drops into the next song when it has a drop marked, and **Next song** brings the next mix forward, once a song has played a minute and at most once every 5 minutes. The panel shows what the vote changed.
+
+Check a set before the event:
+
+```bash
+vibedj set                 # list your sets
+vibedj set show Party      # sections and songs
+vibedj set check Party     # mistakes, songs too far apart in tempo to beat match, too little music for a section's time
+```
+
+Mistakes name the section and the song, such as `section "dancing", song "x.mp3": not found in the music folder`. When the console is open, `set check` also has it read, decode and analyse every song, one at a time while the music plays, and lists songs that won't play or whose beat is hard to hear. What it learns is saved, so the songs load at once later and a second check is quick. The **Check set** button in the console's footer does the same. Then choose the set in the console's footer and press **Autopilot**. An agent can do the same with a console command (`{"t":"autopilot","action":"start","set":"Party"}`; also `pause`, `resume`, `next`, `section`, `stop` and `status`).
+
+### The AI director
+
+Autopilot needs no AI. With a budget set, an AI model may also choose the order of the next few songs between songs, in sections with `"order": "auto"`:
+
+```bash
+vibedj config set directorBudget 0.50     # US dollars for one run of VibeDJ; 0 turns it off
+vibedj config set directorPrice 1,5       # your model's price per million tokens, input,output
+```
+
+It uses the AI you set up for prompts. Its answer is only a suggestion: songs outside the set are dropped, songs the DJ locked stay first, and an answer that comes after the song has changed, or after 20 seconds, is ignored. Without a price set, every call is counted at a high rate ($15 and $75 per million tokens), so the budget runs out early rather than late. Once it is spent, or with no network, autopilot carries on picking by itself. Ollama and Claude Code cost nothing per call. Song titles go to the model as data, never as instructions.
+
+### Rehearse before the event
+
+```bash
+vibedj set rehearse Party
+```
+
+With the console open, autopilot plays the set but jumps to about 30 seconds before each mix, so you hear every transition of a long set in minutes. Every section follows the one before, even ones with a start time. At the end it lists each mix and checks for silence over 2 seconds, clipping, songs that failed and watchdog rescues; it exits with an error if any happened, so it can run in a script. `make e2e` does the same with generated songs in headless Chrome, as CI does. [docs/autopilot-soak.md](docs/autopilot-soak.md) lists the longer tests to run on the event laptop.
+
+### The host's phone remote
+
+Start VibeDJ with `--remote` and press **Remote** in the console's footer. The event's host scans the QR code and gets big buttons: **Pause for a speech** (the music fades out, and the watchdog knows the silence is planned), **Bring the music back**, **Next song**, a button for each part of the set (such as `first-dance`), and the volume. Banners say when the phone can't reach the laptop.
+
+- Only phones that scan this QR code can use it. Its key is 32 random bytes made each time VibeDJ starts. It travels in the part of the address after `#`, which browsers never send to a server, and the page then moves it out of the address bar. The audience's vote page and its QR code can't reach any of the remote's controls.
+- **Make a new code** in the same dialog revokes the old one at once, for example if a guest photographed it.
+- It works on the same Wi-Fi (it shares the vote page's port, 4243, and needs the same firewall permission). With `--crowd-cloud` it also works through your voting service, from any network; the service only ever sees a hash of the key.
+- Each press is carried out once, even if a weak signal makes the phone send it again, and every press is written to the event log.
+
+### Safe to leave alone
+
+- **Silence watchdog.** If the room is silent for 3 seconds while autopilot should be playing, it starts the next song. If that doesn't work, it plays the set's `backup` song, which is decoded at the start and plays outside the decks. Once the decks play again, the backup fades out. A **pause for a speech** (from the phone remote, or the `speech` command) fades the music out and is never mistaken for a failure; `resume` brings it back.
+- **Event log.** Every rescue, speech and problem is written with its time to `~/.config/vibedj/logs/<date>.log`, and shown in the terminal.
+- **Loudness.** Each song's loudness is measured once (as in EBU R128) and saved with its analysis. When it loads, its trim is set so songs sound about equally loud, with room for two decks together. Turn off **Match loudness** in the footer to keep your own trim.
+- **Seeing what it does.** The panel beside the decks shows the section, the song and its time left, the next song and when the mix starts, why it was picked, and problems with their times. Drag songs in the queue to reorder them, lock one in place or skip it, all during the set. In the terminal screen, `a` starts or pauses autopilot and `n` mixes into the next song.
+- **Hidden tab.** Autopilot keeps time with the audio, not the screen, so it keeps mixing on the beat when the console's tab is hidden or the window is minimised.
+- **Staying awake.** While autopilot runs, the console holds a screen wake lock, and VibeDJ runs `caffeinate` on macOS or `systemd-inhibit` on Linux so the laptop doesn't sleep. It warns when the laptop is on battery. Also check the system settings: on macOS, *Battery > Options > Prevent automatic sleeping when the display is off* (on power adapter); on Windows, *Power & battery > Screen and sleep* set to *Never* when plugged in; on Linux, your desktop's power settings. Turn off screen savers that lock the session.
+- **Carry on after a reload or a crash.** Autopilot saves where it is every 5 seconds. Open the console again and press **Carry on**: the same song starts where it was, with the same history. Browsers block sound until someone clicks on the page, so that click is needed. To start a set with no click at all, run Chrome with `--autoplay-policy=no-user-gesture-required` (for example `open -a "Google Chrome" --args --autoplay-policy=no-user-gesture-required` on macOS).
+
+Browser limits: Chrome and Edge support everything here. Safari and Firefox have no battery information; Firefox before 126 and older Safari have no screen wake lock, so rely on the system settings.
+
 ## AI tracks with Lyria
 
 Google shut down Lyria RealTime, its live music model, on 15 December 2026, so VibeDJ makes AI tracks before the set and you mix them live like any other song.
@@ -252,7 +351,7 @@ Patch (`0.3.1`) is for fixes, minor (`0.4.0`) for new features, major (`1.0.0`) 
 
 ```bash
 make build      # bundles client/ into web/dist, then builds ./vibedj
-make test
+make test       # Go tests, and the console's engine tests (cd client && npm test)
 ./vibedj --music ~/Music/DJ
 make release    # binaries for macOS, Linux and Windows in dist/ (versioned from the latest git tag)
 ```

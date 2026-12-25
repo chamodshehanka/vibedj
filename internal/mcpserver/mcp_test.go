@@ -29,7 +29,7 @@ func TestProtocol(t *testing.T) {
 	if init["result"].(map[string]any)["protocolVersion"] != "2025-06-18" {
 		t.Fatal(lines[0])
 	}
-	if !strings.Contains(lines[1], `"run_plan"`) || strings.Count(lines[1], `"name"`) != 7 {
+	if !strings.Contains(lines[1], `"run_plan"`) || strings.Count(lines[1], `"name"`) != 11 || !strings.Contains(lines[1], `"queue_song"`) {
 		t.Fatal(lines[1])
 	}
 	if !strings.Contains(lines[2], `"isError":true`) || !strings.Contains(lines[2], "not running") {

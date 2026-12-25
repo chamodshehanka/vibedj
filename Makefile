@@ -1,7 +1,7 @@
 VERSION ?= $(shell cat VERSION 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: client build install test release clean
+.PHONY: client build install test e2e release clean
 
 client:
 	cd client && npm install --no-audit --no-fund && npm run typecheck && npm run build
@@ -13,8 +13,14 @@ install: client
 	CGO_ENABLED=0 go install -trimpath -ldflags "$(LDFLAGS)" ./cmd/vibedj
 
 test:
+	cd client && npm test
 	go vet ./...
 	go test ./...
+
+# Rehearses a generated set in headless Chrome. Needs Chrome; set CHROME to its path if it is not found.
+e2e:
+	go build -o vibedj ./cmd/vibedj
+	cd client && node scripts/e2e.mjs ../vibedj
 
 release: client
 	@mkdir -p dist

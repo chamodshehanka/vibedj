@@ -7,7 +7,9 @@
     "dev": "node scripts/prepare.mjs && next dev",
     "build": "node scripts/build.mjs",
     "build:site": "node scripts/build.mjs site",
-    "typecheck": "node scripts/prepare.mjs && tsc -p ."
+    "typecheck": "node scripts/prepare.mjs && tsc -p .",
+    "test": "node scripts/test.mjs",
+    "e2e": "node scripts/e2e.mjs ../vibedj"
   },
   "devDependencies": {
     "@fontsource/saira-semi-condensed": "5.3.1",

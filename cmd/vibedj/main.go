@@ -20,6 +20,7 @@ import (
 	"github.com/chamodshehanka/vibedj/internal/config"
 	"github.com/chamodshehanka/vibedj/internal/library"
 	"github.com/chamodshehanka/vibedj/internal/mcpserver"
+	"github.com/chamodshehanka/vibedj/internal/remote"
 	"github.com/chamodshehanka/vibedj/internal/server"
 	"github.com/chamodshehanka/vibedj/internal/tui"
 )
@@ -33,10 +34,12 @@ Usage
   vibedj setup                                        Choose your music, AI and theme, step by step
   vibedj --crowd [--crowd-port 4243] [--crowd-url URL] Also let the audience vote and react from their phones
   vibedj --crowd-cloud https://...run.app              The same over the internet, through your Cloud Run service
+  vibedj --remote                                      A phone remote for the event's host: speeches, next song, sections
   vibedj mcp                                          MCP server for Claude Code, Antigravity, Cursor...
   vibedj config                                       Show settings
   vibedj config set <key> <value>                     Change a setting (saved)
   vibedj generate [options] "<prompt>"                Make an AI track with Lyria into your music folder
+  vibedj set [show|check] <name>                      List sets for autopilot, show one, or check it before the event
   vibedj themes                                       List themes; pick one with: vibedj config set theme devfest
   vibedj version [--check]                            Show the version, or check for a newer one
   vibedj update                                       Update to the latest release
@@ -105,6 +108,8 @@ func main() {
 		return
 	case "generate":
 		os.Exit(generate(args))
+	case "set", "sets":
+		os.Exit(sets(args))
 	case "", "mcp", "start":
 	default:
 		tui.Fail("Unknown command %q.\n", cmd)
@@ -122,6 +127,7 @@ func main() {
 	fs.IntVar(port, "p", 0, "port")
 	noOpen := fs.Bool("no-open", false, "don't open the browser")
 	crowdOn := fs.Bool("crowd", false, "let phones on this network vote and react")
+	remoteOn := fs.Bool("remote", false, "let the event's host pause for speeches and skip songs from a phone")
 	crowdPort := fs.Int("crowd-port", 4243, "port for the phone vote page")
 	crowdCloud := fs.String("crowd-cloud", "", "address of your voting service, or off for Wi-Fi voting")
 	crowdURL := fs.String("crowd-url", "", "address phones should open, if not this computer's own")
@@ -194,8 +200,17 @@ func main() {
 		}
 		log.Fatal(err)
 	}
+	if *remoteOn {
+		srv.Remote = &remote.Key{}
+		srv.Remote.New()
+	}
 	if *crowdOn || *crowdCloud != "" {
 		startCrowd(srv, cfg, *crowdCloud, *crowdURL, *crowdPort)
+	} else if *remoteOn {
+		startRemote(srv, *crowdURL, *crowdPort)
+	}
+	if *remoteOn && len(srv.RemoteURLs) > 0 {
+		log.Printf("Host remote: open the console and press Remote for its QR code. Only phones that scan it can control the music.")
 	}
 	aiName := ""
 	info := ai.Available(cfg)
@@ -266,6 +281,9 @@ func startCrowd(srv *server.Server, cfg config.Config, cloud, url string, port i
 		err := srv.EnableCloudCrowd(context.Background(), cloud, os.Getenv("VIBEDJ_CROWD_KEY"))
 		if err == nil {
 			log.Printf("Phone voting: phones open %s from any network (the stage screen shows a QR code)", srv.CrowdURLs[0])
+			if srv.Remote != nil {
+				srv.RemoteURLs = []string{srv.CrowdURLs[0] + "remote/"}
+			}
 			return
 		}
 		log.Printf("Cloud voting did not start: %v\nUsing Wi-Fi voting instead.", err)
@@ -278,6 +296,9 @@ func startCrowd(srv *server.Server, cfg config.Config, cloud, url string, port i
 	if _, err := srv.StartCrowd(hub, port); err != nil {
 		log.Printf("Phone voting could not start on port %d: %v", port, err)
 		return
+	}
+	if srv.Remote != nil {
+		srv.RemoteURLs = remoteURLs(urls)
 	}
 	if len(urls) == 0 {
 		log.Printf("Phone voting is on, but this computer has no network address phones can reach. Join the venue Wi-Fi or a hotspot.")
@@ -294,11 +315,36 @@ func startCrowd(srv *server.Server, cfg config.Config, cloud, url string, port i
 	log.Printf("  Phones must be on the same Wi-Fi, and the firewall must allow vibedj (macOS: System Settings > Network > Firewall).")
 }
 
+// startRemote serves only the host's remote to phones on this network.
+func startRemote(srv *server.Server, url string, port int) {
+	urls := server.LANURLs(port)
+	if url != "" {
+		urls = append([]string{url}, urls...)
+	}
+	if _, err := srv.StartCrowd(nil, port); err != nil {
+		log.Printf("The host remote could not start on port %d: %v", port, err)
+		return
+	}
+	if len(urls) == 0 {
+		log.Printf("The host remote is on, but this computer has no network address phones can reach. Join the venue Wi-Fi or a hotspot.")
+		return
+	}
+	srv.RemoteURLs = remoteURLs(urls)
+}
+
+func remoteURLs(urls []string) []string {
+	out := make([]string, len(urls))
+	for i, u := range urls {
+		out[i] = strings.TrimRight(u, "/") + "/remote/"
+	}
+	return out
+}
+
 func start(cfg config.Config, quit func()) (*library.Library, *server.Server, error) {
 	lib := library.New(cfg.Music, config.Dir())
 	lib.Scan()
 	srv := server.New(cfg, lib)
-	srv.Version, srv.Quit = currentVersion(), quit
+	srv.Version, srv.Quit, srv.KeepAwake = currentVersion(), quit, &server.Awake{}
 	if _, err := srv.Start(); err != nil {
 		return nil, nil, err
 	}

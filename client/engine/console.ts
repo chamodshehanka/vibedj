@@ -4,6 +4,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import * as AU from './audio';
 import { clean, RULES, findDrops, digits } from './brain';
+import { loudness, trimFor } from './analysis';
 import { bus, lasts } from './bus';
 import { THEMES, applyCss, current } from './themes';
 import type { CrowdPoll, StageMsg } from './stage-feed';
@@ -13,7 +14,12 @@ import type {
   SavedAnalysis, Song, State, Step, WaveMap,
 } from './types';
 
+import { Autopilot, type Hands, type PlaySet, type SetSong } from './autopilot';
+import { picker } from './picker';
+import { CrowdRules, voteDue } from './crowdpilot';
+import { Watchdog, QUIET } from './watchdog';
 import { asset } from '../lib/site';
+import qrcode from 'qrcode-generator';
 import { ANALYZER } from './threads.gen';
 
 declare global {
@@ -78,7 +84,8 @@ let booting: Promise<void> | null = null;
 const wake = () => booting || (booting = AU.boot().then(() => {
   for (const d of DECKS) {
     const k = S[d], c = AU.chan[d];
-    if (c) c.heard = (i) => { if (i.ended && k.on) { k.on = false; dirty = true; say('Deck ' + d.toUpperCase() + ' reached the end of the song.'); } };
+    // Each report from the audio thread also moves the timed moves on, so they keep the beat in a hidden tab.
+    if (c) c.heard = (i) => { if (i.ended && k.on) { k.on = false; dirty = true; if (pilot.state !== 'on') say('Deck ' + d.toUpperCase() + ' reached the end of the song.'); } logic(); };
     give(k);
   }
   AU.apply(S);
@@ -131,6 +138,7 @@ function sync(k: Deck, bars?: boolean): boolean {
 }
 async function autoMix() {
   await awake();
+  if (pilot.state === 'on') pilot.pause('You started Auto mix, so autopilot is paused. The music keeps playing.');
   if (plan) stopPlan();
   if (S.auto) { endAuto('stopped', 'You have every control.'); say('Auto mix stopped. You have every control.'); dirty = true; return; }
   const from = S.a.on && !S.b.on ? S.a : S.b.on && !S.a.on ? S.b : S.xf <= 0.5 ? S.a : S.b, to = from === S.a ? S.b : S.a;
@@ -173,7 +181,8 @@ function endAuto(stage: 'done' | 'stopped', words: string) { S.auto = null; bus.
 function stopPlan(msg?: string, stage: 'done' | 'stopped' = 'stopped') {
   if (plan) bus.update(planJob, { stage, say: msg || 'Stopped. You have every control.' });
   plan = null; ramps.clear(); showPlan(); if (msg) say(msg); dirty = true; }
-async function arm(p: Plan, job = 0) {
+async function arm(p: Plan, job = 0, byPilot = false) {
+  if (!byPilot && pilot.state === 'on') pilot.pause('A move from someone else took over, so autopilot is paused. The music keeps playing.');
   if (S.auto) endAuto('stopped', 'A new plan took over.'); if (plan) stopPlan(undefined, 'stopped'); ramps.clear(); planJob = job;
   bus.update(job, { stage: p.steps.length ? 'ready' : 'done', say: p.say, steps: p.steps, beats: lasts(p.steps), go: () => void go(true), stop: () => stopPlan('Stopped. You have every control.') });
   plan = p.steps.length ? { ...p, i: 0, beat: 0, run: false, taken: new Set(), bpm: 120, ct: 0 } : null; showPlan();
@@ -215,7 +224,7 @@ function runPlan(p: Running) {
   hush = false;
   for (const [key, q] of ramps) { const u = clamp((p.beat - q.b) / q.n); write(key, q.from + (q.to - q.from) * u); if (u >= 1) ramps.delete(key); }
   AU.apply(S);
-  if (p.i >= p.steps.length && !ramps.size) { const l = lead(); stopPlan('Done. ' + (l ? 'Deck ' + l.d.toUpperCase() + ' is leading. What next?' : 'Nothing is playing now.'), 'done'); }
+  if (p.i >= p.steps.length && !ramps.size) { const l = lead(); stopPlan('Done. ' + (l ? 'Deck ' + l.d.toUpperCase() + ' is leading.' + (pilot.state === 'on' ? '' : ' What next?') : 'Nothing is playing now.'), 'done'); }
 }
 /** What the AI sees: a short summary of both decks. */
 function facts() {
@@ -374,7 +383,7 @@ function analyse(L: Float32Array, R: Float32Array | null, sr: number): Promise<A
   if (!worker) { // No workers here: do it on this thread instead.
     let mix = L; if (R) { mix = new Float32Array(L.length); for (let i = 0; i < L.length; i++) mix[i] = (L[i] + R[i]) / 2; }
     const beat = AU.findBeat(mix, sr), map = AU.outline(L, sr);
-    return Promise.resolve({ job: 0, L, R, beat, map, drops: findDrops(map, beat.bpm, beat.first) });
+    return Promise.resolve({ job: 0, L, R, beat, map, drops: findDrops(map, beat.bpm, beat.first), loud: loudness(L, R, sr) });
   }
   const w = worker, job = ++jobs;
   return new Promise((ok) => { waiting.set(job, ok); w.postMessage({ L, R, sr, job }, [L.buffer, ...(R ? [R.buffer] : [])]); });
@@ -386,6 +395,13 @@ function unpackMap(m: SavedAnalysis['map']): WaveMap {
   const lo = unb64(m.lo), mi = unb64(m.mi), hi = unb64(m.hi);
   if (lo.length !== m.n || mi.length !== m.n || hi.length !== m.n) throw Error('bad map');
   return { rate: m.rate, n: m.n, lo, mi, hi };
+}
+/** Sets each song's trim from its measured loudness, so songs from different years sound about as loud. On by default. */
+let matchLoud = true;
+try { matchLoud = localStorage.getItem('vibedj.loud') !== 'off'; } catch { /* storage blocked */ }
+{
+  const box = $<HTMLInputElement>('loudmatch'); box.checked = matchLoud;
+  box.addEventListener('change', () => { matchLoud = box.checked; try { localStorage.setItem('vibedj.loud', matchLoud ? 'on' : 'off'); } catch { /* storage blocked */ } say(matchLoud ? 'Loudness matching on: each song you load gets its trim set.' : 'Loudness matching off. Trim stays where you put it.'); });
 }
 /** Counts loads per deck, so a slow load that finishes after a newer one is dropped. */
 const loading: Record<DeckId, number> = { a: 0, b: 0 };
@@ -408,10 +424,11 @@ async function load(k: Deck, file: AudioFile | undefined, from?: LibrarySong, sa
     const sr = buf.sampleRate, len = buf.length, duration = buf.duration, L = new Float32Array(len); buf.copyFromChannel(L, 0);
     let R: Float32Array<ArrayBuffer> | null = null; if (buf.numberOfChannels > 1) { R = new Float32Array(len); buf.copyFromChannel(R, 1); } buf = null;
     let a: AnalyzeResult | null = null;
-    if (saved) {
+    // Analyses saved before loudness matching are done again once, to measure it.
+    if (saved && saved.loud !== undefined) {
       try {
         const map = unpackMap(saved.map);
-        if (Math.abs(map.n / map.rate - duration) < 1) a = { job: 0, L, R, beat: { bpm: saved.bpm, first: saved.first, sure: saved.sure !== false }, map, drops: saved.drops || [], cached: true };
+        if (Math.abs(map.n / map.rate - duration) < 1) a = { job: 0, L, R, beat: { bpm: saved.bpm, first: saved.first, sure: saved.sure !== false }, map, drops: saved.drops || [], loud: saved.loud, cached: true };
       } catch { a = null; }
     }
     if (!a) { bus.toast({ id: tid, kind: 'busy', title: file.name, text: 'Finding the beat and the drops. You can keep mixing.' }); say('Finding the beat in ' + file.name + '. You can keep mixing.'); a = await analyse(L, R, sr); if (a.error) throw Error(a.error); }
@@ -419,13 +436,15 @@ async function load(k: Deck, file: AudioFile | undefined, from?: LibrarySong, sa
     if (S.auto && (S.auto.from === k || S.auto.to === k)) endAuto('stopped', 'A new song was loaded.'); if (plan) stopPlan();
     const known = from && from.bpm && Math.abs(from.bpm / a.beat.bpm - 1) < 0.2 ? from.bpm : a.beat.bpm;
     if (AU.chan[k.d]) send(k, { free: true }); // Let the old song go before handing over the new one.
-    adopt(k, { L: a.L, R: a.R, len, sr, bpm: known, first: a.beat.first, wrap: false, map: a.map, drops: a.drops }, file.name.replace(/\.[^.]+$/, ''));
+    adopt(k, { L: a.L, R: a.R, len, sr, bpm: known, first: a.beat.first, wrap: false, map: a.map, drops: a.drops, sure: a.beat.sure }, file.name.replace(/\.[^.]+$/, ''));
     k.libId = from ? from.id : null; k.prompt = from && from.tags && from.tags.length ? from.tags : undefined;
     if (from && LOCAL) {
       api('/api/meta', { id: from.id, bpm: known, duration }).catch(() => {});
-      if (!a.cached) api('/api/analysis/' + encodeURIComponent(from.id), { bpm: a.beat.bpm, first: a.beat.first, sure: a.beat.sure, drops: a.drops, map: packMap(a.map) }).catch(() => {});
+      if (!a.cached) api('/api/analysis/' + encodeURIComponent(from.id), { bpm: a.beat.bpm, first: a.beat.first, sure: a.beat.sure, drops: a.drops, loud: a.loud, map: packMap(a.map) }).catch(() => {});
     }
-    k.synced = false; setTempo(k, 0); const guess = k.tags[2] === 'drop' ? ' Pad 3 is my best guess at the drop.' : '';
+    k.synced = false; setTempo(k, 0);
+    if (matchLoud && a.loud !== undefined && a.loud > -60) { k.trim = trimFor(a.loud); AU.apply(S); }
+    const guess = k.tags[2] === 'drop' ? ' Pad 3 is my best guess at the drop.' : '';
     say('Deck ' + D + ' is ready at ' + known + ' BPM.' + guess + (a.beat.sure ? '' : ' The beat is hard to hear, so check the BPM.'));
     bus.toast({ id: tid, kind: a.beat.sure ? 'ok' : 'warn', title: 'Deck ' + D + ' is ready', text: k.name + ', ' + known + ' BPM' + (guess ? '. Drop on pad 3.' : '.') + (a.beat.sure ? '' : ' The beat is hard to hear, so check the BPM.') });
     return true;
@@ -817,9 +836,11 @@ addEventListener('keydown', (e) => {
     padHold.set(c, setTimeout(() => { padHold.delete(c); padClear(S[d], n); }, 650)); void padDown(S[d], n); return;
   }
   if (c === 'Space') { e.preventDefault(); if (plan && !plan.run) void go(true); else say(plan ? 'A plan is already running. Esc stops it.' : 'Nothing is waiting for Go. Ask for a move "on my go" first.'); return; }
+  if (c === 'Enter' && e.shiftKey) { e.preventDefault(); void pilotButton(); return; }
   if (c === 'Enter') { e.preventDefault(); void autoMix(); return; }
   if (c === 'Escape' && !$('lib').hidden) { toggleLib(false); return; }
   if (c === 'Escape' && asking) { cancelAsk(); return; }
+  if (c === 'Escape' && pilot.state === 'on') { takeOver(); return; }
   if (c === 'Escape' && S.auto) { void autoMix(); return; }
   if (c === 'Escape' && plan) { stopPlan('Stopped. You have every control.'); return; }
   if (c === 'ArrowDown') { e.preventDefault(); grab('xf'); nudge('xf', 0.5); return; }
@@ -878,6 +899,9 @@ type AgentCmd =
   | { t: 'plan'; cid: number; plan: unknown }
   | { t: 'load'; cid: number; deck: string; id: string }
   | { t: 'go' | 'stop' | 'automix'; cid: number }
+  | { t: 'autopilot'; cid: number; action: string; set?: string; section?: string; song?: string }
+  | { t: 'preflight'; cid: number; set: string }
+  | { t: 'master'; cid: number; value: number }
   | { t: 'say'; cid: number; text: string }
   | { t: 'crowd'; cid?: undefined; poll: CrowdPoll | null; reactions?: number[]; final?: boolean; url?: string };
 if (LOCAL) {
@@ -907,6 +931,13 @@ if (LOCAL) {
     if (c.t === 'go') { if (plan && !plan.run) { void go(true); ack(true, 'Fired on the next beat.'); } else ack(false, 'No plan is waiting for Go.'); }
     if (c.t === 'stop') { stopPlan('Your agent stopped the plan. You have every control.'); ack(true, 'Stopped.'); }
     if (c.t === 'automix') { void autoMix(); ack(true, 'Auto mix started.'); }
+    if (c.t === 'preflight') { if (checking) return ack(false, 'A check is already running.'); ack(true, 'Checking every song of ' + c.set + '.'); void preflight(c.set); }
+    if (c.t === 'autopilot') { const r = c.action === 'queue' ? queueSong(c.song) : await pilotDo(c.action, c.set, c.section); ack(r.ok, r.msg); }
+    if (c.t === 'master') {
+      // From the phone remote. It sets a level rather than nudging it, so a repeat does no harm.
+      const v = Number(c.value); if (!Number.isFinite(v)) return ack(false, 'Give a volume from 0 to 1.');
+      S.master = Math.max(0, Math.min(1, v)); AU.apply(S); ack(true, 'Master volume ' + pct(S.master) + '.');
+    }
   };
   // The server can stop while a song plays. Say so, and connect again when it is back.
   const listen = () => {
@@ -918,7 +949,7 @@ if (LOCAL) {
     };
   };
   listen();
-  setInterval(() => { if (document.visibilityState !== 'hidden' || S.a.on || S.b.on) api('/api/state', facts()).catch(() => {}); }, 1500);
+  setInterval(() => { if (document.visibilityState !== 'hidden' || S.a.on || S.b.on) api('/api/state', { ...facts(), autopilot: pilot.state === 'off' ? null : { ...pilot.status(), speech: !!speech }, master: S.master }).catch(() => {}); }, 1500);
 }
 
 /* ---------- crowd voting (vibedj --crowd) ---------- */
@@ -938,6 +969,7 @@ function crowdEvent(c: Extract<AgentCmd, { t: 'crowd' }>) {
   if (c.final && c.poll) {
     const w = c.poll.winner, total = c.poll.counts.reduce((a, b) => a + b, 0);
     if (w < 0) { bus.toast({ id: 'vote', kind: 'info', title: 'Nobody voted' }); say('Nobody voted. Try again, or keep mixing.'); return; }
+    if (pilot.state !== 'off') { crowdPilot(c.poll.labels[w], c.poll.counts[w] + ' of ' + total + (total === 1 ? ' vote' : ' votes')); return; }
     const pick = CROWD.find((o) => o.label === c.poll!.labels[w]);
     bus.toast({ id: 'vote', kind: 'ok', title: 'The crowd picked: ' + c.poll.labels[w], text: c.poll.counts[w] + ' of ' + total + (total === 1 ? ' vote' : ' votes') });
     say('The crowd picked ' + c.poll.labels[w] + ' (' + c.poll.counts[w] + ' of ' + total + ' votes).' + (brain && pick ? ' Planning it now.' : ''));
@@ -960,15 +992,395 @@ if (LOCAL) {
     crowdOn = true; crowdUrl = r.urls?.[0] || null; crowdEmojis = r.emojis || []; crowdPoll = r.poll || null;
     const b = $<HTMLButtonElement>('crowdbtn'); b.hidden = false; showCrowd();
     b.onclick = async () => {
-      try {
-        if (crowdPoll && crowdPoll.running) { await api('/api/crowd/close', {}); return; }
-        crowdPoll = await api<CrowdPoll>('/api/crowd/poll', { labels: CROWD.map((o) => o.label), seconds: 45 });
-        showCrowd(); bus.toast({ id: 'vote', kind: 'info', title: 'Vote open for 45 seconds', text: 'The stage screen shows the QR code.' }); say('Vote open for 45 seconds. The stage screen shows the QR code.' + (crowdUrl ? ' Phones open ' + crowdUrl : ''));
-      } catch (e) { bus.toast({ id: 'vote', kind: 'error', title: 'Could not start the vote', text: String((e as Error).message) }); say('Could not start the vote: ' + String((e as Error).message)); }
+      if (crowdPoll && crowdPoll.running) { await api('/api/crowd/close', {}).catch(() => {}); return; }
+      await openVote(45);
     };
   }).catch(() => {});
 }
+/** Opens a crowd vote with the usual four choices. */
+async function openVote(seconds: number) {
+  try {
+    crowdPoll = await api<CrowdPoll>('/api/crowd/poll', { labels: CROWD.map((o) => o.label), seconds });
+    showCrowd(); bus.toast({ id: 'vote', kind: 'info', title: 'Vote open for ' + seconds + ' seconds', text: 'The stage screen shows the QR code.' }); say('Vote open for ' + seconds + ' seconds. The stage screen shows the QR code.' + (crowdUrl ? ' Phones open ' + crowdUrl : ''));
+  } catch (e) { bus.toast({ id: 'vote', kind: 'error', title: 'Could not start the vote', text: String((e as Error).message) }); say('Could not start the vote: ' + String((e as Error).message)); }
+}
+/** While autopilot plays, a vote's result acts on autopilot instead of going to the AI. */
+function crowdPilot(label: string, count: string) {
+  const st = pilot.status(), part = pilot.set?.sections.find((x) => x.id === st.section), k = st.deck ? S[st.deck] : null;
+  const e = crowdRules.apply(label, clock(), pilot.played.length, k ? fresh(k) : 0, part?.votes !== false);
+  if (e.skip) pilot.skip();
+  bus.toast({ id: 'vote', kind: e.ok ? 'ok' : 'info', title: 'The crowd picked: ' + label, text: count + '. ' + e.text });
+  note(e.ok ? 'info' : 'warn', 'Crowd vote: ' + label + ' (' + count + '). ' + e.text);
+  publishPilot();
+}
+let lastVoteAt = 0;
+
+/* The AI director: between songs, an AI model may reorder the next few songs of an "auto" section. It is only a
+   suggestion: ids outside the set are dropped, the DJ's locks stay first, and a late answer is ignored. */
+let directorOn = false, directedFor: string | null = null, directorGone = false;
+if (LOCAL) void api<{ enabled: boolean }>('/api/direct').then((r) => { directorOn = r.enabled; }).catch(() => {});
+async function direct() {
+  const st = pilot.status(), set = pilot.set, song = st.song;
+  if (!directorOn || directorGone || pilot.state !== 'on' || !set || !song || song.id === directedFor) return;
+  directedFor = song.id;
+  const part = set.sections.find((x) => x.id === st.section); if (!part || part.order !== 'auto') return;
+  const facts = (x: SetSong) => ({ id: x.id, title: x.title, artist: x.artist, bpm: x.bpm, key: x.key });
+  const candidates = part.songs.filter((x) => x.id !== song.id && !pilot.played.includes(x.id) && !pilot.failed.has(x.id) && !pilot.skipped.has(x.id)).slice(0, 30).map(facts);
+  if (candidates.length < 2) return;
+  const byId = new Map(set.sections.flatMap((x) => x.songs).map((x) => [x.id, x]));
+  const history = pilot.played.slice(-8).map((id) => byId.get(id)).filter((x): x is SetSong => !!x).map(facts);
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 20000);
+  try {
+    const lean = crowdRules.leaning(pilot.played.length);
+    const r = await api<{ queue: string[]; say: string; spent: number; budget: number }>('/api/direct', { set: set.name, section: part.id, vibe: lean?.vibe ?? part.vibe ?? 'steady', lean: lean?.why, playing: facts(song), history, candidates }, ctl.signal);
+    // Too late: the song has changed, or autopilot was stopped or paused, while the model thought.
+    if (pilot.state !== 'on' || pilot.status().song?.id !== song.id) return;
+    const locked = pilot.front.filter((id) => pilot.locked.has(id));
+    const ids = r.queue.filter((id) => byId.has(id) && !locked.includes(id));
+    if (!ids.length) return;
+    pilot.reorder([...locked, ...ids]);
+    note('info', 'AI director: ' + (r.say || 'reordered the next songs') + ' (spent $' + r.spent.toFixed(2) + ' of $' + r.budget.toFixed(2) + ')');
+    publishPilot();
+  } catch (e) {
+    const m = (e as Error).message || '';
+    if (/budget/i.test(m)) { directorGone = true; note('warn', m); }
+    // Anything else (no network, a slow model): autopilot simply goes on picking by itself.
+  } finally { clearTimeout(timer); }
+}
+/** Opens a vote by itself every so many songs, if the set asks for it. */
+function autoVote() {
+  const v = pilot.set?.votes; if (!crowdOn || !v || pilot.state !== 'on' || (crowdPoll && crowdPoll.running)) return;
+  const part = pilot.set!.sections.find((x) => x.id === pilot.status().section);
+  if (voteDue(pilot.played.length, v.every, lastVoteAt, part?.votes !== false)) { lastVoteAt = pilot.played.length; void openVote(v.seconds); }
+}
 void crowdOn;
+
+/* ---------- autopilot ---------- */
+/* Plays a whole set by itself. The decisions are in autopilot.ts; these are its hands on the console. */
+let pilotJob = 0;
+/** A rehearsal's report: what played, how each mix went, and anything that went wrong. */
+interface Rehearsal { set: string; running: boolean; songs: number; total: number; mixes: { to: string; how: string }[]; rescues: number; longestSilence: number; silence: number; peak: number; failed: string[]; at: number }
+let rehearsal: Rehearsal | null = null, lastSong: string | null = null;
+const hows = new Map<string, string>();
+function postRehearsal() { if (rehearsal) { rehearsal.at = Date.now(); postInOrder('/api/rehearsal', rehearsal); } }
+/** Follows a rehearsal from logic(): counts mixes, keeps the loudest moment, and ends once every song has played. */
+function followRehearsal() {
+  const r = rehearsal; if (!r || !r.running) return;
+  r.peak = Math.max(r.peak, AU.outLevel());
+  const st = pilot.status(), id = st.song ? st.song.id : null;
+  if (st.next && st.transition) hows.set(st.next.id, st.transition);
+  r.rescues = dog.rescues; r.longestSilence = dog.longest; r.silence = dog.total; r.failed = st.failed;
+  if (id && id !== lastSong && pilot.played.length <= r.total) {
+    if (lastSong) r.mixes.push({ to: st.song!.rel || st.song!.title, how: hows.get(id) || 'started after the song before' });
+    lastSong = id; r.songs = Math.min(pilot.played.length, r.total); postRehearsal();
+  }
+  if (Date.now() - r.at > 10000) postRehearsal(); // so the waiting command line knows the console is still there
+  if (pilot.played.length > r.total || pilot.state === 'off') {
+    r.running = false; r.songs = Math.min(pilot.played.length, r.total);
+    pilot.stop(); pilot.rehearse = false; void setOn(S.a, false); void setOn(S.b, false); postRehearsal();
+    bus.toast({ id: 'pilot', kind: r.rescues || r.failed.length || r.longestSilence > 2 ? 'warn' : 'ok', title: 'Rehearsal of ' + r.set + ' done', text: r.mixes.length + ' mixes, ' + r.rescues + ' rescues, longest silence ' + r.longestSilence.toFixed(1) + ' s, peak ' + (20 * Math.log10(Math.max(r.peak, 1e-6))).toFixed(1) + ' dBFS.', ms: 0 });
+  }
+}
+
+const hands: Hands = {
+  now: clock,
+  minutes: () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60; },
+  deck: (d) => {
+    const k = S[d]; k.pos = fresh(k); const b = beatAt(k);
+    return {
+      d, on: k.on, song: k.libId ?? null, beat: b,
+      // A demo loop never ends, so mix out of it soon.
+      endBeat: k.song.wrap ? b + 64 : (dur(k) - k.song.first) * k.song.bpm / 60,
+      facts: { d, bpm: k.song.bpm, tempo: k.tempo, sure: k.song.sure !== false, dropPad: k.tags[2] === 'drop' },
+    };
+  },
+  load: (d, x) => fromLibrary(S[d], { id: x.id, rel: x.rel, title: x.title, artist: x.artist, folder: '', duration: x.duration, bpm: x.bpm, key: x.key }),
+  run: (t) => { pilotJob = bus.start({ who: 'Autopilot', text: t.reason, stage: 'ready' }); void arm(t.plan, pilotJob, true); },
+  moving: () => !!plan,
+  say,
+  seek: (d, beat) => { const k = S[d]; seek(k, Math.max(0, k.song.first + beat * 60 / k.song.bpm)); },
+};
+const crowdRules = new CrowdRules();
+const pilot: Autopilot = new Autopilot(hands, picker(() => crowdRules.leaning(pilot.played.length)));
+pilot.lean = () => crowdRules.leaning(pilot.played.length);
+function showPilot() {
+  const b = $<HTMLButtonElement>('apbtn'), st = pilot.state;
+  b.textContent = st === 'on' ? 'Autopilot on' : st === 'paused' ? 'Autopilot paused' : 'Autopilot';
+  b.setAttribute('aria-pressed', String(st === 'on'));
+  b.title = st === 'off' ? 'Play the chosen set by itself (Shift+Enter)' : st === 'on' ? 'Pause autopilot. The music keeps playing (Shift+Enter)' : 'Carry on with the set (Shift+Enter)';
+}
+pilot.onChange = () => { showPilot(); void keepAwake(); publishPilot(); };
+/** Sends autopilot's state to the panel. */
+function publishPilot() {
+  if (pilot.state === 'off') { if (bus.pilot()) bus.setPilot(null); return; }
+  const st = pilot.status(), k = st.deck ? S[st.deck] : null;
+  bus.setPilot({
+    status: st, upcoming: pilot.upcoming(8), speech: !!speech, incidents, lean: crowdRules.leaning(pilot.played.length)?.why ?? null,
+    left: k && !k.song.wrap ? Math.max(0, dur(k) - fresh(k)) : null,
+    mixIn: k && st.mixIn !== null ? st.mixIn * 60 / bpm(k) : null,
+    act: (a, id, to) => {
+      if (a === 'takeover') takeOver();
+      else if (a === 'skip' && id) pilot.skipSong(id);
+      else if ((a === 'lock' || a === 'unlock') && id) pilot.lock(id, a === 'lock');
+      else if (a === 'move' && id) pilot.move(id, to ?? 0);
+      else void pilotDo(a);
+      publishPilot();
+    },
+  });
+}
+let lastPublish = 0;
+/** The set file autopilot plays, by name. */
+let pilotFile = '';
+/** Fetches a set from the server, with its songs found in the music folder. */
+async function getSet(name: string): Promise<PlaySet> {
+  const r = await fetch('/api/set/' + encodeURIComponent(name)), j = await r.json().catch(() => ({})) as { set?: PlaySet; error?: string; problems?: { section?: string; song?: string; msg: string }[] };
+  if (r.ok && j.set) return j.set;
+  const ps = (j.problems || []).map((p) => [p.section && 'section ' + p.section, p.song && 'song ' + p.song].filter(Boolean).join(', ') + (p.section || p.song ? ': ' : '') + p.msg);
+  throw Error(ps.length ? ps.slice(0, 3).join('. ') + (ps.length > 3 ? '. And ' + (ps.length - 3) + ' more: run vibedj set check ' + name : '') : j.error || 'Could not read the set');
+}
+/** What the button, the keyboard and agents ask autopilot to do. */
+async function pilotDo(action: string, name?: string, section?: string, played: string[] = []): Promise<{ ok: boolean; msg: string }> {
+  switch (action) {
+    case 'rehearse':
+    case 'start': {
+      const n = name || $<HTMLSelectElement>('apset').value;
+      if (!n) return { ok: false, msg: 'There are no sets yet. Make one in ' + 'the sets folder; run vibedj set to see where.' };
+      let set: PlaySet;
+      try { set = await getSet(n); } catch (e) { bus.toast({ id: 'pilot', kind: 'error', title: 'Set ' + n + ' has problems', text: (e as Error).message, ms: 0 }); return { ok: false, msg: (e as Error).message }; }
+      await awake();
+      const at = section ? Math.max(0, set.sections.findIndex((x) => x.id === section)) : 0;
+      if (S.auto) endAuto('stopped', 'Autopilot took over.'); if (plan) stopPlan();
+      pilot.rehearse = action === 'rehearse'; rehearsal = null;
+      if (pilot.rehearse) {
+        // Every section follows the one before, so one run hears every transition of the set.
+        set = { ...set, sections: set.sections.map((x) => ({ ...x, start: 'after' as const })) };
+        rehearsal = { set: n, running: true, songs: 0, total: new Set(set.sections.flatMap((x) => x.songs.map((y) => y.id))).size, mixes: [], rescues: 0, longestSilence: 0, silence: 0, peak: 0, failed: [], at: Date.now() };
+        lastSong = null; hows.clear(); postRehearsal();
+      }
+      crowdRules.reset(); lastVoteAt = played.length; bus.drop('carry');
+      pilot.start(set, at, played); pilotFile = pilot.rehearse ? '' : n; dog.reset(); void loadBackup(set); void onBattery();
+      bus.toast({ id: 'pilot', kind: 'ok', title: 'Autopilot is playing ' + (set.name || n), text: 'Touch any control to take it back. Esc takes over, and the music keeps playing.' });
+      return { ok: true, msg: AU.ctx && AU.ctx.state !== 'running' ? 'Started, but the browser is holding the sound back: click the console once.' : 'Autopilot is playing ' + (set.name || n) + '.' };
+    }
+    case 'pause': pilot.pause(); return { ok: true, msg: 'Paused. The music keeps playing.' };
+    case 'speech': return speechPause();
+    case 'resume-music': return speechResume();
+    case 'resume': if (speech) return speechResume(); pilot.resume(); return { ok: pilot.state === 'on', msg: pilot.state === 'on' ? 'Autopilot is back on.' : 'Autopilot is not running. Start a set first.' };
+    case 'next': if (pilot.state !== 'on') return { ok: false, msg: 'Autopilot is not on.' }; pilot.skip(); return { ok: true, msg: 'Mixing into the next song soon.' };
+    case 'section': return section && pilot.section(section) ? { ok: true, msg: 'Starting ' + section + ' at the next phrase.' } : { ok: false, msg: 'No section with that id in this set.' };
+    case 'stop': pilot.stop(); AU.setBackup(null); try { localStorage.removeItem('vibedj.progress'); } catch { /* storage blocked */ } if (LOCAL) api('/api/autopilot/progress', { file: '', at: 0 }).catch(() => {}); return { ok: true, msg: 'Autopilot is off. The music keeps playing.' };
+    case 'status': return { ok: true, msg: JSON.stringify(pilot.state === 'off' ? { state: 'off', sets: [...$<HTMLSelectElement>('apset').options].map((o) => o.value) } : { ...pilot.status(), queue: pilot.upcoming(8).map((u) => ({ id: u.song.id, title: u.song.title, artist: u.song.artist, bpm: u.song.bpm, section: u.section, locked: u.locked })) }) };
+  }
+  return { ok: false, msg: 'Use start, pause, resume, next, section, stop or status.' };
+}
+/** From an agent: play a song of the set next. Songs outside the set are refused. */
+function queueSong(id?: string): { ok: boolean; msg: string } {
+  if (pilot.state === 'off' || !pilot.set) return { ok: false, msg: 'Autopilot is not on.' };
+  const x = pilot.set.sections.flatMap((p) => p.songs).find((y) => y.id === id);
+  if (!x) return { ok: false, msg: 'That song is not in the set. Use an id from get_set.' };
+  if (pilot.status().song?.id === x.id) return { ok: false, msg: x.title + ' is playing now.' };
+  pilot.move(x.id, pilot.next ? 1 : 0); publishPilot();
+  return { ok: true, msg: x.title + ' plays ' + (pilot.next ? 'after the song that is ready' : 'next') + '.' };
+}
+function pilotButton() {
+  if (pilot.state === 'on') return pilotDo('pause');
+  if (pilot.state === 'paused') return pilotDo('resume');
+  return pilotDo('start');
+}
+/* ---------- silence watchdog, speeches and the log ---------- */
+interface Incident { at: number; kind: 'ok' | 'warn' | 'error' | 'info'; text: string }
+/** What went wrong tonight, and what was done about it. Shown in the panel and written to the log. */
+const incidents: Incident[] = [];
+function note(kind: Incident['kind'], text: string) {
+  incidents.unshift({ at: Date.now(), kind, text }); incidents.length = Math.min(incidents.length, 30);
+  bus.toast({ id: 'dog', kind: kind === 'error' ? 'error' : kind === 'warn' ? 'warn' : kind === 'ok' ? 'ok' : 'info', title: text, ms: kind === 'error' ? 0 : undefined });
+  if (LOCAL) api('/api/log', { kind, text }).catch(() => {});
+  pilot.onChange();
+}
+/** Decks paused for a speech, to start again after it. Null when there is no speech. */
+let speech: DeckId[] | null = null;
+function speechPause(): { ok: boolean; msg: string } {
+  if (speech) return { ok: true, msg: 'Already paused for a speech.' };
+  const on = DECKS.filter((d) => S[d].on); speech = on;
+  if (pilot.state === 'on') pilot.pause('Paused for a speech. Press Resume to bring the music back.');
+  AU.duck(0, 2); setTimeout(() => { if (speech === on) for (const d of on) { const k = S[d]; k.on = false; send(k, { on: false }); } }, 2100);
+  note('info', 'Paused for a speech.'); return { ok: true, msg: 'The music fades out for the speech.' };
+}
+function speechResume(): { ok: boolean; msg: string } {
+  if (!speech) return { ok: true, msg: 'The music is already playing.' };
+  const on = speech; speech = null;
+  for (const d of on) { const k = S[d]; if (!k.on) { k.on = true; k.pos = fresh(k); send(k, { on: true }); } }
+  AU.duck(1, 2); if (pilot.state === 'paused') pilot.resume();
+  note('info', 'The music is back after the speech.'); return { ok: true, msg: 'The music fades back in.' };
+}
+const dog = new Watchdog({
+  now: () => performance.now() / 1000,
+  level: () => (AU.ctx && AU.ctx.state === 'running' ? AU.outLevel() : 0),
+  expect: () => (speech ? 'quiet' : pilot.state === 'on' ? 'music' : 'off'),
+  decksHeard: () => DECKS.some((d) => S[d].on && AU.level(d) > QUIET),
+  startDeck: () => pilot.rescue(),
+  backup: (on) => AU.backup(on),
+  backupOn: AU.backupPlaying,
+  tell: (kind, text) => note(kind, text),
+});
+/** Decodes the set's backup song once, at the start, and keeps it ready outside the decks. */
+async function loadBackup(set: PlaySet) {
+  const b = set.backup[0]; if (!b || !AU.ctx) { if (!b) note('warn', 'This set has no backup music. Add "backup" to the set file.'); return; }
+  try {
+    const r = await fetch('/api/song/' + encodeURIComponent(b.id)); if (!r.ok) throw Error();
+    AU.setBackup(await AU.ctx.decodeAudioData(await r.arrayBuffer()));
+  } catch { note('warn', 'The backup song ' + b.title + ' could not be read, so there is no backup music.'); }
+}
+let ctxWatched = false;
+/** Notices when the browser suspends the audio, or the speakers or headphones change. */
+function watchOutput() {
+  if (ctxWatched || !AU.ctx) return; ctxWatched = true; const c = AU.ctx;
+  c.addEventListener('statechange', () => {
+    if (c.state !== 'running' && pilot.state === 'on') { note('error', 'The browser stopped the audio (' + c.state + '). Starting it again.'); void c.resume(); }
+  });
+  navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (pilot.state === 'on') note('warn', 'The audio outputs changed. Check that the speakers are still connected.'); });
+}
+
+/* ---------- staying awake, and carrying on after a reload ---------- */
+type Lock = { release(): Promise<void>; released: boolean };
+let lock: Lock | null = null, lockWarned = false;
+/** Holds a screen wake lock while autopilot runs, and takes it again when the page comes back. */
+async function keepAwake() {
+  const want = pilot.state !== 'off', wl = (navigator as Navigator & { wakeLock?: { request(t: 'screen'): Promise<Lock> } }).wakeLock;
+  if (!want) { if (lock) { void lock.release(); lock = null; } return; }
+  if (lock && !lock.released) return;
+  if (!wl) { if (!lockWarned) { lockWarned = true; note('warn', 'This browser cannot keep the screen on. Turn off sleep in the system settings (see the README).'); } return; }
+  try { lock = await wl.request('screen'); } catch { if (!lockWarned && document.visibilityState === 'visible') { lockWarned = true; note('warn', 'The browser would not keep the screen on. Turn off sleep in the system settings.'); } }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void keepAwake(); });
+type Battery = { charging: boolean; addEventListener(t: 'chargingchange', f: () => void): void };
+let batteryWatched = false;
+/** Warns when the laptop runs on battery, where the browser can tell. */
+async function onBattery() {
+  const get = (navigator as Navigator & { getBattery?: () => Promise<Battery> }).getBattery; if (!get) return;
+  try {
+    const b = await get.call(navigator); const tell = () => { if (!b.charging && pilot.state !== 'off') note('warn', 'The laptop is on battery. Plug it in for a long set.'); };
+    tell(); if (!batteryWatched) { batteryWatched = true; b.addEventListener('chargingchange', tell); }
+  } catch { /* not allowed here */ }
+}
+/** Where autopilot has got to, saved every few seconds so a reload or a crash can carry on from there. */
+interface Progress { file: string; part: number; played: string[]; song: string | null; deck: DeckId | null; pos: number; at: number }
+let lastSave = 0;
+function saveProgress(now: number) {
+  if (pilot.state === 'off' || !pilotFile || now - lastSave < 5000) return; lastSave = now;
+  const st = pilot.status(), k = st.deck ? S[st.deck] : null;
+  const p: Progress = { file: pilotFile, part: pilot.part, played: pilot.played, song: st.song ? st.song.id : null, deck: st.deck, pos: k ? fresh(k) : 0, at: Date.now() };
+  try { localStorage.setItem('vibedj.progress', JSON.stringify(p)); } catch { /* storage blocked */ }
+  if (LOCAL) api('/api/autopilot/progress', p).catch(() => {});
+}
+/** Loads the song autopilot was playing, starts it where it was, and carries on with the set. */
+async function carryOn(p: Progress) {
+  let set: PlaySet; try { set = await getSet(p.file); } catch (e) { note('error', 'Could not carry on: ' + (e as Error).message); return; }
+  await awake();
+  const x = set.sections.flatMap((s) => s.songs).find((s) => s.id === p.song), k = S.a;
+  if (x && !S.a.on && !S.b.on && await fromLibrary(k, { id: x.id, rel: x.rel, title: x.title, artist: x.artist, folder: '', duration: x.duration, bpm: x.bpm, key: x.key })) {
+    seek(k, Math.max(0, p.pos - 2)); S.xf = 0; k.vol = 0.85; AU.apply(S); await setOn(k, true);
+  }
+  $<HTMLSelectElement>('apset').value = p.file;
+  await pilotDo('start', p.file, set.sections[p.part]?.id, p.played);
+}
+if (LOCAL) {
+  void (async () => {
+    let p: Progress | null = null;
+    try { p = JSON.parse(localStorage.getItem('vibedj.progress') || 'null') as Progress | null; } catch { p = null; }
+    const server = await api<Progress>('/api/autopilot/progress').catch(() => null);
+    if (server && (!p || server.at > p.at)) p = server;
+    if (!p || !p.file || Date.now() - p.at > 12 * 3600e3) return;
+    const mins = Math.round((Date.now() - p.at) / 60000), cp = p;
+    bus.toast({ id: 'carry', kind: 'info', ms: 0, title: 'Carry on with ' + p.file + '?', text: 'Autopilot was playing it ' + (mins < 1 ? 'just now' : mins + (mins === 1 ? ' minute' : ' minutes') + ' ago') + '. One click starts the same song where it was, with the same history.', action: { label: 'Carry on', run: () => void carryOn(cp) } });
+  })();
+}
+
+/** Posts reports one after another, so the last one sent is the last one the server keeps. */
+const chains = new Map<string, Promise<unknown>>();
+function postInOrder(path: string, body: unknown) {
+  if (!LOCAL) return;
+  const copy = JSON.parse(JSON.stringify(body)) as unknown;
+  chains.set(path, (chains.get(path) || Promise.resolve()).then(() => api(path, copy)).catch(() => {}));
+}
+
+/* ---------- the host's phone remote ---------- */
+/** Shows the remote's QR code. The key is in the address's fragment; this is the only place it is shown. */
+async function showRemote(revoke = false) {
+  const r = await api<{ enabled: boolean; urls?: string[] }>(revoke ? '/api/remote-link/revoke' : '/api/remote-link', {}).catch(() => null);
+  if (!r || !r.enabled || !r.urls || !r.urls.length) { say('The remote is off. Start VibeDJ with --remote.'); return; }
+  const url = r.urls[0], q = qrcode(0, 'M'); q.addData(url); q.make();
+  $('remqr').innerHTML = q.createSvgTag({ cellSize: 6, margin: 3, scalable: true });
+  $('remurl').textContent = url.replace(/#.*/, '') + (r.urls.length > 1 ? ' (other addresses: ' + r.urls.slice(1).map((u) => u.replace(/#.*/, '')).join(', ') + ')' : '');
+  const d = $<HTMLDialogElement>('remdlg'); if (!d.open) d.showModal();
+  if (revoke) bus.toast({ id: 'remote', kind: 'ok', title: 'New remote code', text: 'Phones with the old one no longer work.' });
+}
+if (LOCAL) {
+  void api<{ enabled: boolean }>('/api/remote-link', {}).then((r) => {
+    if (!r.enabled) return;
+    $('remote').hidden = false; $('remote').onclick = () => void showRemote();
+    $('remnew').onclick = () => void showRemote(true); $('remshut').onclick = () => $<HTMLDialogElement>('remdlg').close();
+  }).catch(() => {});
+}
+
+/* ---------- preflight: prove every song of a set will play ---------- */
+interface Check { set: string; total: number; done: number; running: boolean; problems: { song: string; msg: string }[]; unsure: string[]; cached: number; at: number }
+let checking = false;
+/** Reads, decodes and analyses every song of a set, one at a time, and saves what it finds, so loading is instant later.
+ *  It runs beside the music and keeps only one song in memory. */
+async function preflight(name: string): Promise<Check | null> {
+  if (checking) return null; checking = true;
+  const r: Check = { set: name, total: 0, done: 0, running: true, problems: [], unsure: [], cached: 0, at: Date.now() };
+  const tell = () => { r.at = Date.now(); postInOrder('/api/preflight', r); bus.toast({ id: 'check', kind: r.running ? 'busy' : r.problems.length ? 'error' : r.unsure.length ? 'warn' : 'ok', title: r.running ? 'Checking ' + name + ': ' + r.done + ' of ' + r.total : r.problems.length ? name + ': ' + r.problems.length + ' songs will not play' : name + ': every song plays', text: r.running ? 'The music keeps playing.' : [...r.problems.slice(0, 3).map((p) => p.song + ': ' + p.msg), r.unsure.length ? 'Check the BPM of: ' + r.unsure.slice(0, 3).join(', ') + (r.unsure.length > 3 ? ' and ' + (r.unsure.length - 3) + ' more' : '') : ''].filter(Boolean).join('. '), ms: r.running ? 0 : 20000 }); };
+  try {
+    let set: PlaySet; try { set = await getSet(name); } catch (e) { r.problems.push({ song: name, msg: (e as Error).message }); return r; }
+    const all = [...set.sections.flatMap((s) => s.songs), ...set.backup].filter((x, i, a) => a.findIndex((y) => y.id === x.id) === i);
+    r.total = all.length; tell();
+    // Decoding needs no sound, so it uses its own offline context and works before anyone clicks the page.
+    const dec = new OfflineAudioContext(2, 1, 44100);
+    for (const x of all) {
+      try {
+        const [res, saved] = await Promise.all([fetch('/api/song/' + encodeURIComponent(x.id)), api<SavedAnalysis>('/api/analysis/' + encodeURIComponent(x.id)).catch(() => null)]);
+        if (!res.ok) throw Error('the file could not be read');
+        let buf: AudioBuffer | null = await dec.decodeAudioData(await res.arrayBuffer()).catch(() => { throw Error('it could not be decoded: use an unprotected MP3, M4A or WAV file'); });
+        if (buf.duration < 5) throw Error('it is shorter than 5 seconds');
+        const duration = buf.duration;
+        if (saved && saved.loud !== undefined) { r.cached++; if (saved.sure === false) r.unsure.push(x.rel); }
+        else {
+          const L = new Float32Array(buf.length); buf.copyFromChannel(L, 0); let R: Float32Array<ArrayBuffer> | null = null;
+          if (buf.numberOfChannels > 1) { R = new Float32Array(buf.length); buf.copyFromChannel(R, 1); } buf = null;
+          const a = await analyse(L, R, 44100); if (a.error) throw Error('the analysis failed');
+          if (!a.beat.sure) r.unsure.push(x.rel);
+          if (a.loud !== undefined && a.loud <= -60) throw Error('it is silent');
+          await api('/api/analysis/' + encodeURIComponent(x.id), { bpm: a.beat.bpm, first: a.beat.first, sure: a.beat.sure, drops: a.drops, loud: a.loud, map: packMap(a.map) }).catch(() => {});
+          await api('/api/meta', { id: x.id, bpm: x.bpm && Math.abs(x.bpm / a.beat.bpm - 1) < 0.2 ? x.bpm : a.beat.bpm, duration }).catch(() => {});
+        }
+        if (saved) await api('/api/meta', { id: x.id, bpm: 0, duration }).catch(() => {});
+      } catch (e) { r.problems.push({ song: x.rel, msg: (e as Error).message || 'it would not play' }); }
+      r.done++; tell();
+    }
+    return r;
+  } finally { r.running = false; checking = false; tell(); }
+}
+
+/** Esc while autopilot runs: stop its move, pause it, and leave the music playing. */
+function takeOver() {
+  if (plan && planJob === pilotJob) stopPlan('You have every control.');
+  pilot.pause('You took over. Autopilot is paused, and the music keeps playing.');
+}
+if (LOCAL) {
+  $('apwrap').hidden = false; $('apbtn').hidden = false; showPilot();
+  $('apbtn').onclick = () => void pilotButton();
+  $('apcheck').hidden = false; $('apcheck').onclick = () => { const n = $<HTMLSelectElement>('apset').value; if (n) void preflight(n); else say('There are no sets yet. Run vibedj set to see where they go.'); };
+  const sel = $<HTMLSelectElement>('apset');
+  api<string[]>('/api/sets').then((names) => {
+    let saved = ''; try { saved = localStorage.getItem('vibedj.set') || ''; } catch { /* storage blocked */ }
+    for (const n of names) { const o = document.createElement('option'); o.value = o.textContent = n; sel.append(o); }
+    if (!names.length) { const o = document.createElement('option'); o.value = ''; o.textContent = 'No sets yet'; sel.append(o); }
+    if (names.includes(saved)) sel.value = saved;
+  }).catch(() => {});
+  sel.addEventListener('change', () => { try { localStorage.setItem('vibedj.set', sel.value); } catch { /* storage blocked */ } });
+}
 
 /* ---------- frame ---------- */
 /* ---------- stage screen ---------- */
@@ -1010,23 +1422,38 @@ $('stagebtn').onclick = () => { window.open(asset('stage/') + location.search, '
     const u = new URL(location.href); u.searchParams.delete('theme'); location.replace(u.href);
   });
 }
-let last = performance.now(), frame = 0;
-function tick(now: number) {
-  requestAnimationFrame(tick); const dt = Math.min(0.1, (now - last) / 1000); last = now; let busy = false;
-  if (now - lastStage > 50) { lastStage = now; sendStage(); }
+let last = performance.now(), frame = 0, lastLogic = 0, lastDog = 0, moving = false;
+/** Everything that has to happen on time: deck positions, Auto mix, plans and autopilot. It runs on each report from the
+ *  audio thread, on a timer in a worker and on each frame, so it keeps going when the tab is hidden and frames stop. */
+function logic() {
+  const now = performance.now(); if (now - lastLogic < 8) return; lastLogic = now;
   for (const d of DECKS) {
     const k = S[d], c = AU.ctx && AU.chan[d];
-    if (c && k.ready && c.info.seq === k.seq && (k.on || k.hold || k.preview || Math.abs(c.info.v) > 0.001)) { k.pos = fresh(k); busy = true; }
-    const l = c ? AU.level(d) : 0; k.lvl = Math.max(l, k.lvl - dt * 1.8); if (k.lvl > 0.005) busy = true; else k.lvl = 0;
+    if (c && k.ready && c.info.seq === k.seq && (k.on || k.hold || k.preview || Math.abs(c.info.v) > 0.001)) { k.pos = fresh(k); moving = true; }
   }
   if (S.auto) {
     const A = S.auto, f = A.from, t = A.to;
     const p = clamp((clock() - A.t0) * bpm(f) / 60 / 32), e = p * p * (3 - 2 * p), sw = clamp((p - 0.47) * 16);
     if (A.own.has('xf')) S.xf = f.d === 'a' ? e : 1 - e; if (A.own.has('l' + f.d)) f.low = 0.5 * (1 - sw); if (A.own.has('l' + t.d)) t.low = 0.5 * sw;
     if (p >= 1) { endAuto('done', 'Deck ' + t.d.toUpperCase() + ' is playing. Deck ' + f.d.toUpperCase() + ' is free.'); void setOn(f, false); f.low = 0.5; say('Mix done. Deck ' + t.d.toUpperCase() + ' is playing, deck ' + f.d.toUpperCase() + ' is free.'); }
-    AU.apply(S); busy = true;
+    AU.apply(S); moving = true;
   }
-  if (plan && plan.run) { runPlan(plan); busy = true; }
+  if (plan && plan.run) { runPlan(plan); moving = true; }
+  pilot.step(); saveProgress(now); if (now - lastPublish > 500 && pilot.state !== 'off' && document.visibilityState === 'visible') { lastPublish = now; publishPilot(); } if (now - lastDog >= 100) { lastDog = now; dog.step(); followRehearsal(); autoVote(); void direct(); } if (AU.ctx) watchOutput();
+}
+try {
+  // Timers in a worker keep running in a hidden tab, where the page's own timers slow down to once a second or less.
+  const beat = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 25)'], { type: 'text/javascript' })));
+  beat.onmessage = () => logic();
+} catch { /* no workers: the audio thread's reports still drive it */ }
+function tick(now: number) {
+  requestAnimationFrame(tick); const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  logic(); let busy = moving; moving = false;
+  if (now - lastStage > 50) { lastStage = now; sendStage(); }
+  for (const d of DECKS) {
+    const k = S[d], c = AU.ctx && AU.chan[d];
+    const l = c ? AU.level(d) : 0; k.lvl = Math.max(l, k.lvl - dt * 1.8); if (k.lvl > 0.005) busy = true; else k.lvl = 0;
+  }
   if (holdKeys(dt)) busy = true;
   const G = V[vw], s = still ? 1 : 1 - Math.exp(-dt * 7);
   for (const [n, v] of [['x', G[0]], ['z', G[1]], ['w', G[2]], ['d', G[3]]] as const) { if (Math.abs(v - cur[n]) > 0.005) { cur[n] += (v - cur[n]) * s; busy = true; } else cur[n] = v; }
@@ -1042,4 +1469,4 @@ function tick(now: number) {
 ink(); $('wait').hidden = true; $('dh').setAttribute('autofocus', ''); requestAnimationFrame(tick);
 if (document.fonts) Promise.all(['600', '700'].map((w) => document.fonts.load(w + ' 40px "Saira Semi Condensed"'))).then(ink, () => {});
 /** For tests and debugging in the browser console. */
-window.__dj = { bus, analyse, loading, arm, go, clean, facts, ask, plan: () => plan, fresh, S, V, cam, AU, load, hits, T };
+window.__dj = { bus, pilot, dog, incidents, breakDeck: (d: DeckId) => send(S[d], { free: true }), analyse, loading, arm, go, clean, facts, ask, plan: () => plan, fresh, S, V, cam, AU, load, hits, T };

@@ -15,6 +15,7 @@ import (
 	"github.com/chamodshehanka/vibedj/internal/crowd"
 	"github.com/chamodshehanka/vibedj/internal/crowdweb"
 	"github.com/chamodshehanka/vibedj/internal/relay"
+	"github.com/chamodshehanka/vibedj/internal/remote"
 	"github.com/chamodshehanka/vibedj/internal/theme"
 )
 
@@ -47,6 +48,13 @@ func (s *Server) EnableCrowd(urls []string, shared bool) *crowd.Hub {
 func (s *Server) EnableCloudCrowd(ctx context.Context, base, key string) error {
 	s.CrowdURLs = []string{strings.TrimRight(base, "/") + "/"}
 	c := &relay.Client{Base: base, Key: key, Emit: s.crowdEvent, Look: s.look}
+	if s.Remote != nil {
+		c.Remote = func() *relay.RemoteOut {
+			st, _ := s.RemoteStatus()
+			return &relay.RemoteOut{Hash: s.Remote.Hash(), Status: st}
+		}
+		c.OnRemote = func(a remote.Action) { _, _ = s.RemoteDo(a) }
+	}
 	if err := c.Connect(ctx); err != nil {
 		s.CrowdURLs = nil
 		return err
@@ -127,13 +135,13 @@ func (s *Server) CrowdHandler(hub *crowd.Hub) http.Handler {
 	}
 }
 
-// StartCrowd listens for phones on every network address of this computer.
+// StartCrowd listens for phones on every network address of this computer. hub is nil when only the remote is on.
 func (s *Server) StartCrowd(hub *crowd.Hub, port int) (*http.Server, error) {
 	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
 	if err != nil {
 		return nil, err
 	}
-	hs := &http.Server{Handler: s.CrowdHandler(hub), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 20 * time.Second, MaxHeaderBytes: 8 << 10}
+	hs := &http.Server{Handler: s.PhoneHandler(hub), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 20 * time.Second, MaxHeaderBytes: 8 << 10}
 	go func() { _ = hs.Serve(ln) }()
 	return hs, nil
 }

@@ -1,5 +1,20 @@
 // How the engine tells the page what is happening: short toasts, and the job that an AI, an agent or Auto mix is doing.
 import type { Step } from './types';
+import type { SetSong, Status } from './autopilot';
+
+/** What the autopilot card shows, and what its buttons do. */
+export interface PilotView {
+  status: Status;
+  upcoming: { song: SetSong; section: string; locked: boolean; loaded: boolean }[];
+  /** Seconds left of the playing song, and until the next mix starts. */
+  left: number | null;
+  mixIn: number | null;
+  incidents: { at: number; kind: 'ok' | 'warn' | 'error' | 'info'; text: string }[];
+  speech: boolean;
+  /** Why the next picks lean one way, such as a crowd vote. */
+  lean: string | null;
+  act(action: 'pause' | 'resume' | 'next' | 'takeover' | 'speech' | 'stop' | 'skip' | 'lock' | 'unlock' | 'move', id?: string, to?: number): void;
+}
 
 export interface Toast {
   /** A toast with the same id replaces the last one, so one song load is one toast. */
@@ -32,7 +47,7 @@ export interface Job {
 }
 
 type Listener = () => void;
-let toasts: Toast[] = [], job: Job | null = null, n = 0;
+let toasts: Toast[] = [], job: Job | null = null, n = 0, pilot: PilotView | null = null;
 const ears = new Set<Listener>();
 const tell = () => { for (const f of ears) f(); };
 
@@ -40,6 +55,8 @@ export const bus = {
   on(f: Listener) { ears.add(f); return () => { ears.delete(f); }; },
   toasts: () => toasts,
   job: () => job,
+  pilot: () => pilot,
+  setPilot(v: PilotView | null) { pilot = v; tell(); },
   toast(t: Toast) { toasts = [...toasts.filter((o) => o.id !== t.id), t].slice(-4); tell(); },
   drop(id: string) { if (toasts.some((o) => o.id === id)) { toasts = toasts.filter((o) => o.id !== id); tell(); } },
   /** Starts a job and returns its number. The newest job is the one on screen. */

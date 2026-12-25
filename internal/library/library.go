@@ -370,12 +370,14 @@ func (l *Library) sig(id string) (string, bool) {
 // Analysis is what the console worked out about a song: tempo, first beat, drops and the waveform.
 // It is saved so the next load skips the analysis.
 type Analysis struct {
-	Sig   string          `json:"sig,omitempty"`
-	BPM   float64         `json:"bpm"`
-	First float64         `json:"first"`
-	Sure  bool            `json:"sure"`
-	Drops []int           `json:"drops"`
-	Map   json.RawMessage `json:"map"`
+	Sig   string  `json:"sig,omitempty"`
+	BPM   float64 `json:"bpm"`
+	First float64 `json:"first"`
+	Sure  bool    `json:"sure"`
+	Drops []int   `json:"drops"`
+	// Loud is the song's integrated loudness in LUFS, used to match levels between songs.
+	Loud *float64        `json:"loud,omitempty"`
+	Map  json.RawMessage `json:"map"`
 }
 
 func (l *Library) analysisPath(id string) string { return filepath.Join(l.dir, "analysis", id+".json") }

@@ -54,6 +54,11 @@ type Config struct {
 	Lyria         string     `json:"lyria"`
 	// CrowdCloud is the address of your voting service on Cloud Run. Its key comes from VIBEDJ_CROWD_KEY.
 	CrowdCloud string `json:"crowdCloud"`
+	// DirectorBudget is how many US dollars the AI director may spend in one run of VibeDJ. 0 turns it off.
+	DirectorBudget float64 `json:"directorBudget,omitempty"`
+	// DirectorPrice is the AI model's price as "input,output" dollars per million tokens. Empty means the
+	// director counts every call at a high rate, so it stops early rather than late.
+	DirectorPrice string `json:"directorPrice,omitempty"`
 }
 
 // ThemeName is the shape of a theme name: a built-in one, or a file in the themes folder.
@@ -63,7 +68,7 @@ var ThemeName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 func ThemesDir() string { return filepath.Join(Dir(), "themes") }
 
 // Keys lists the settings "vibedj config set" accepts.
-var Keys = []string{"music", "port", "open", "provider", "models.claude", "models.gemini", "models.openai", "models.ollama", "models.claudecode", "ollamaUrl", "openaiBaseUrl", "theme", "lyria", "crowdCloud"}
+var Keys = []string{"music", "port", "open", "provider", "models.claude", "models.gemini", "models.openai", "models.ollama", "models.claudecode", "ollamaUrl", "openaiBaseUrl", "theme", "lyria", "crowdCloud", "directorBudget", "directorPrice"}
 
 func Defaults() Config {
 	home, _ := os.UserHomeDir()
@@ -158,6 +163,17 @@ func Set(key, value string) (string, error) {
 			return "", errors.New("give the https:// address of your voting service, or an empty value to turn it off")
 		}
 		c.CrowdCloud = strings.TrimRight(value, "/")
+	case "directorBudget":
+		f, err := strconv.ParseFloat(value, 64)
+		if err != nil || f < 0 || f > 100 {
+			return "", errors.New("give the most the AI director may spend in one evening, in US dollars, like 0.50 (0 turns it off)")
+		}
+		c.DirectorBudget = f
+	case "directorPrice":
+		if _, _, ok := ParsePrice(value); !ok && value != "" {
+			return "", errors.New(`give the model's price as "input,output" dollars per million tokens, like 1,5`)
+		}
+		c.DirectorPrice = value
 	case "lyria":
 		if !ThemeName.MatchString(value) && !strings.Contains(value, ".") {
 			return "", errors.New("give a Lyria model name, like lyria-3.5")
@@ -171,4 +187,15 @@ func Set(key, value string) (string, error) {
 	}
 	b, _ := json.MarshalIndent(c, "", "  ")
 	return value, os.WriteFile(File(), append(b, '\n'), 0o644)
+}
+
+// ParsePrice reads "input,output" dollars per million tokens.
+func ParsePrice(v string) (in, out float64, ok bool) {
+	a, b, found := strings.Cut(v, ",")
+	if !found {
+		return 0, 0, false
+	}
+	in, e1 := strconv.ParseFloat(strings.TrimSpace(a), 64)
+	out, e2 := strconv.ParseFloat(strings.TrimSpace(b), 64)
+	return in, out, e1 == nil && e2 == nil && in >= 0 && out >= 0 && in < 1000 && out < 1000
 }

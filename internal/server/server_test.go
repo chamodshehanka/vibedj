@@ -150,3 +150,71 @@ func TestVersionAndQuit(t *testing.T) {
 		t.Fatal("did not quit")
 	}
 }
+
+func TestSets(t *testing.T) {
+	t.Setenv("VIBEDJ_HOME", t.TempDir())
+	s, id := setup(t)
+	os.MkdirAll(filepath.Join(os.Getenv("VIBEDJ_HOME"), "sets"), 0o755)
+	os.WriteFile(filepath.Join(os.Getenv("VIBEDJ_HOME"), "sets", "Party.json"), []byte(`{"name":"Party","sections":[{"id":"main","songs":["folder:House"]}]}`), 0o644)
+	os.WriteFile(filepath.Join(os.Getenv("VIBEDJ_HOME"), "sets", "Bad.json"), []byte(`{"sections":[{"id":"main","songs":["../x.mp3"]}]}`), 0o644)
+	if w := do(s, "GET", "/api/sets", "localhost:4242", "", false); w.Code != 200 || w.Body.String() != "[\"Bad\",\"Party\"]\n" {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if w := do(s, "GET", "/api/set/Party", "localhost:4242", "", false); w.Code != 200 || !strings.Contains(w.Body.String(), id) || !strings.Contains(w.Body.String(), "backup") {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if w := do(s, "GET", "/api/set/Bad", "localhost:4242", "", false); w.Code != 422 || !strings.Contains(w.Body.String(), "outside the music folder") {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if w := do(s, "GET", "/api/set/Nope", "localhost:4242", "", false); w.Code != 404 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+}
+
+func TestEventLog(t *testing.T) {
+	t.Setenv("VIBEDJ_HOME", t.TempDir())
+	s, _ := setup(t)
+	if w := do(s, "POST", "/api/log", "localhost:4242", `{"kind":"error","text":"Silence for 3 seconds:\nplaying the backup music."}`, true); w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+	b, err := os.ReadFile(filepath.Join(LogDir(), time.Now().Format("2006-01-02")+".log"))
+	if err != nil || !strings.Contains(string(b), "error  Silence for 3 seconds: playing the backup music.") {
+		t.Fatalf("%q %v", b, err)
+	}
+}
+
+func TestProgress(t *testing.T) {
+	t.Setenv("VIBEDJ_HOME", t.TempDir())
+	s, _ := setup(t)
+	if w := do(s, "GET", "/api/autopilot/progress", "localhost:4242", "", false); w.Code != 404 {
+		t.Fatal(w.Code)
+	}
+	if w := do(s, "POST", "/api/autopilot/progress", "localhost:4242", `{"file":"Party","song":"x","pos":12}`, true); w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+	if w := do(s, "GET", "/api/autopilot/progress", "localhost:4242", "", false); w.Code != 200 || !strings.Contains(w.Body.String(), `"pos":12`) {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if pilotState([]byte(`{"autopilot":{"state":"paused"}}`)) != "paused" || pilotState([]byte(`{"a":{}}`)) != "off" {
+		t.Fatal("pilot state")
+	}
+}
+
+func TestPreflight(t *testing.T) {
+	s, _ := setup(t)
+	if w := do(s, "GET", "/api/preflight", "localhost:4242", "", false); w.Code != 404 {
+		t.Fatal("a check before any ran", w.Code)
+	}
+	if w := do(s, "POST", "/api/preflight", "localhost:4242", `{"set":"Party","total":3,"done":3,"running":false,"problems":[]}`, true); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if w := do(s, "GET", "/api/preflight", "localhost:4242", "", false); w.Code != 200 || !strings.Contains(w.Body.String(), `"Party"`) {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if w := do(s, "POST", "/api/preflight", "localhost:4242", `{bad`, true); w.Code != 400 {
+		t.Fatal("bad JSON accepted", w.Code)
+	}
+	if w := do(s, "POST", "/api/preflight", "localhost:4242", `{}`, false); w.Code == 200 {
+		t.Fatal("a post without the header was accepted")
+	}
+}

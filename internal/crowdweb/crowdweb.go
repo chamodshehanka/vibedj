@@ -60,12 +60,17 @@ func ServeDist(w http.ResponseWriter, r *http.Request) {
 
 var inline = regexp.MustCompile(`(?s)<script(?:\s[^>]*)?>(.*?)</script>`)
 
-// policy allows the vote page's own inline scripts by hash, and no others.
-var policy = sync.OnceValue(func() string {
-	page, _ := fs.ReadFile(dist, "crowd/index.html")
+// Policy allows a page's own inline scripts by hash, and no others. page is its folder, such as crowd.
+func Policy(page string) string {
+	policyMu.Lock()
+	defer policyMu.Unlock()
+	if p, ok := policies[page]; ok {
+		return p
+	}
+	html, _ := fs.ReadFile(dist, page+"/index.html")
 	src := "'self'"
 	seen := map[string]bool{}
-	for _, m := range inline.FindAllSubmatch(page, -1) {
+	for _, m := range inline.FindAllSubmatch(html, -1) {
 		if len(m[1]) == 0 {
 			continue
 		}
@@ -75,8 +80,15 @@ var policy = sync.OnceValue(func() string {
 			src += q
 		}
 	}
-	return "default-src 'self'; script-src " + src + "; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
-})
+	p := "default-src 'self'; script-src " + src + "; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+	policies[page] = p
+	return p
+}
+
+var (
+	policyMu sync.Mutex
+	policies = map[string]string{}
+)
 
 // Handler is everything phones can reach.
 type Handler struct {
@@ -91,7 +103,7 @@ func (c *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("x-content-type-options", "nosniff")
 	h.Set("referrer-policy", "no-referrer")
-	h.Set("content-security-policy", policy())
+	h.Set("content-security-policy", Policy("crowd"))
 	p := r.URL.Path
 	read := r.Method == http.MethodGet || r.Method == http.MethodHead
 	switch {

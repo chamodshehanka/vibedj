@@ -24,8 +24,13 @@ export function Console() {
       <label className="ph" id="aiwrap" hidden>AI <select id="model"></select></label>
       <label className="ph">Headphones <select id="phones"><option value="solo">Solo, no cable</option><option value="splitL">Split: phones on right</option><option value="splitR">Split: phones on left</option></select></label>
       <label className="ph">Theme <select id="theme"></select></label>
+      <label className="ph" title="Set each song's trim from its measured loudness when it loads"><input type="checkbox" id="loudmatch" defaultChecked /> Match loudness</label>
       <button id="stagebtn">Stage screen</button>
       <button id="crowdbtn" hidden>Crowd vote</button>
+      <label className="ph" id="apwrap" hidden>Set <select id="apset"></select></label>
+      <button id="remote" hidden title="A phone remote for the event's host">Remote</button>
+      <button id="apcheck" hidden title="Read and analyse every song of the set before the event">Check set</button>
+      <button id="apbtn" hidden>Autopilot</button>
       <button id="help">Keys</button>
       </footer>
       <dialog id="dlg" aria-labelledby="dh"><h2 id="dh" tabIndex={-1} autoFocus>Keys and controls</h2>
@@ -63,6 +68,8 @@ export function Console() {
       <tr><th scope="row">Go</th><td><kbd>Space</kbd></td></tr>
       <tr><th scope="row">Stop the plan</th><td><kbd>Esc</kbd></td></tr>
       <tr><th scope="row">Auto mix</th><td><kbd>Enter</kbd></td></tr>
+      <tr><th scope="row">Autopilot on, pause</th><td><kbd>Shift</kbd> + <kbd>Enter</kbd></td></tr>
+      <tr><th scope="row">Take over from autopilot</th><td><kbd>Esc</kbd></td></tr>
       <tr><th scope="row">Type a vibe</th><td><kbd>B</kbd></td></tr>
       <tr><th scope="row">Music library</th><td><kbd>{"\\"}</kbd></td></tr>
       </tbody></table>
@@ -72,6 +79,12 @@ export function Console() {
       <dt>Cue</dt><dd>While playing, returns to the cue point. While paused, sets it. Hold it at the cue point to preview.</dd>
       <dt>Phones</dt><dd>Solo plays one deck everywhere, for preparing. Split sends the room to one side of the jack and your preview to the other, with a DJ splitter cable.</dd>
       </dl><button id="shut">Close</button></dialog>
+      <dialog id="remdlg" aria-labelledby="rmh"><h2 id="rmh">Host remote</h2>
+        <p>The event's host scans this with their phone to pause for a speech, skip a song, start the next part or set the volume. Only phones that scan it can control the music; the vote QR code can't.</p>
+        <div id="remqr" aria-hidden="true"></div>
+        <p><small id="remurl"></small></p>
+        <p>If the code was seen by the wrong person, make a new one: phones holding the old one stop working at once.</p>
+        <button id="remnew">Make a new code</button> <button id="remshut">Close</button></dialog>
       <aside id="lib" hidden aria-label="Music library">
       <div className="lh"><h2>Library</h2><span id="lcount"></span><button id="lclose">Close</button></div>
       <div className="lt"><label className="sr" htmlFor="lq">Search songs</label><input id="lq" type="search" autoComplete="off" placeholder="Search artist, title or folder" /><label className="chk"><input type="checkbox" id="lmatch" /> Near the playing BPM</label><button id="lrescan">Rescan</button></div>

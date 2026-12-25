@@ -47,3 +47,41 @@ export function outline(L: Float32Array, sr: number): WaveMap {
   }
   return { lo, mi, hi, n, rate: sr / hop };
 }
+
+/** Integrated loudness in LUFS, as in ITU-R BS.1770: K-weighting, 400 ms blocks with 75% overlap, and the absolute
+ *  (-70 LUFS) and relative (-10 LU) gates. Good enough to make songs sound equally loud. -70 for silence. */
+export function loudness(L: Float32Array, R: Float32Array | null, sr: number): number {
+  // The filters from BS.1770, worked out again for this sample rate.
+  const shelf = (() => {
+    const K = Math.tan(Math.PI * 1681.9744509555319 / sr), Q = 0.7071752369554196, Vh = Math.pow(10, 3.999843853973347 / 20), Vb = Math.pow(Vh, 0.4996667741545416), a0 = 1 + K / Q + K * K;
+    return [(Vh + Vb * K / Q + K * K) / a0, 2 * (K * K - Vh) / a0, (Vh - Vb * K / Q + K * K) / a0, 2 * (K * K - 1) / a0, (1 - K / Q + K * K) / a0];
+  })();
+  const high = (() => {
+    const K = Math.tan(Math.PI * 38.13547087602444 / sr), Q = 0.5003270373238773, a0 = 1 + K / Q + K * K;
+    return [1, -2, 1, 2 * (K * K - 1) / a0, (1 - K / Q + K * K) / a0];
+  })();
+  const step = Math.round(sr * 0.1), blocks = Math.floor(L.length / step), sums = new Float64Array(blocks);
+  for (const X of R && R !== L ? [L, R] : [L]) {
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0, u1 = 0, u2 = 0, z1 = 0, z2 = 0;
+    const [b0, b1, b2, a1, a2] = shelf, [c0, c1, c2, d1, d2] = high;
+    for (let k = 0; k < blocks; k++) {
+      let e = 0;
+      for (let i = k * step, n = i + step; i < n; i++) {
+        const x = X[i], y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y;
+        const z = c0 * y + c1 * u1 + c2 * u2 - d1 * z1 - d2 * z2; u2 = u1; u1 = y; z2 = z1; z1 = z; e += z * z;
+      }
+      sums[k] += e;
+    }
+  }
+  // 400 ms blocks are four 100 ms steps.
+  const ms: number[] = [], lufs = (m: number) => -0.691 + 10 * Math.log10(m || 1e-12);
+  for (let k = 0; k + 4 <= blocks; k++) ms.push((sums[k] + sums[k + 1] + sums[k + 2] + sums[k + 3]) / (4 * step));
+  const gated = (from: number) => ms.filter((m) => lufs(m) > from), mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+  const abs = gated(-70); if (!abs.length) return -70;
+  const rel = gated(lufs(mean(abs)) - 10);
+  return Math.round(lufs(mean(rel.length ? rel : abs)) * 10) / 10;
+}
+
+/** The trim knob position that brings a song of this loudness to the target, leaving room for two decks together. */
+export const TARGET_LUFS = -16;
+export function trimFor(loud: number): number { return Math.max(0.15, Math.min(1, 0.5 * Math.pow(10, (TARGET_LUFS - loud) / 20))); }

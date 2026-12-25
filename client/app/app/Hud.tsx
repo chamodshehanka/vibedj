@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { bus, type Job, type Toast } from '../../engine/bus';
 import { JobCard } from '../../ui/JobCard';
+import { PilotCard } from '../../ui/PilotCard';
 
 const none: Toast[] = [];
 const IDEAS = ['Build tension for 16 beats, then drop into the other deck', 'Slow, dreamy blend into the other deck over 64 beats', 'Cut the bass for 8 beats, then bring it back', 'Get a drop ready on my go'];
@@ -30,7 +31,7 @@ function suggest(text: string) {
 }
 
 export function Hud() {
-  const toasts = useSyncExternalStore(bus.on, bus.toasts, () => none), job = useSyncExternalStore(bus.on, bus.job, () => null);
+  const toasts = useSyncExternalStore(bus.on, bus.toasts, () => none), job = useSyncExternalStore(bus.on, bus.job, () => null), pilot = useSyncExternalStore(bus.on, bus.pilot, () => null);
   const [open, setOpen] = useState(true), [past, setPast] = useState<Job[]>([]);
   useEffect(() => { try { if (localStorage.getItem('vibedj.panel') === 'off') setOpen(false); } catch { /* storage blocked */ } }, []);
   const toggle = () => { const v = !open; setOpen(v); try { localStorage.setItem('vibedj.panel', v ? 'on' : 'off'); } catch { /* storage blocked */ } };
@@ -48,6 +49,7 @@ export function Hud() {
     <aside id="hud" className={open ? 'open' : ''} aria-label="Moves and messages">
       <button id="fold" onClick={toggle} aria-expanded={open} title={open ? 'Hide this panel' : 'Show moves and messages'}>{open ? 'Hide panel' : 'Panel'}</button>
       <div id="toasts">{toasts.map((t) => <Note key={t.id} t={t} />)}</div>
+      {pilot && pilot.status.state !== 'off' && <PilotCard v={pilot} />}
       {job && <JobCard key={job.id} job={job} beat={bus.beat} onClose={() => bus.close(job.id)} />}
       <div className="calm">
         {!job && <><h2>Ask for a move</h2><div className="ideas">{IDEAS.map((t) => <button key={t} onClick={() => suggest(t)}>{t}</button>)}</div></>}

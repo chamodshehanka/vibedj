@@ -16,9 +16,9 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-      - name: Type-check the console and check the embedded build is up to date
+      - name: Type-check and test the console, and check the embedded build is up to date
         run: |
-          cd client && npm ci && npm run typecheck && npm run build && cd ..
+          cd client && npm ci && npm run typecheck && npm test && npm run build && cd ..
           test -z "$(git status --porcelain web/)" || (echo "Run 'make client' and commit web/dist" && exit 1)
       - name: VERSION is a semantic version with a changelog entry
         run: |
@@ -28,3 +28,19 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
       - run: go build ./cmd/vibedj
+
+  e2e:
+    # Plays a short generated set through autopilot in headless Chrome. It fails on silence, clipping or rescues.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: go build -o vibedj ./cmd/vibedj
+      - name: Rehearse a set in a real browser
+        run: cd client && node scripts/e2e.mjs ../vibedj

@@ -23,6 +23,8 @@ import (
 	"github.com/chamodshehanka/vibedj/internal/crowd"
 	"github.com/chamodshehanka/vibedj/internal/crowdweb"
 	"github.com/chamodshehanka/vibedj/internal/library"
+	"github.com/chamodshehanka/vibedj/internal/remote"
+	"github.com/chamodshehanka/vibedj/internal/set"
 	"github.com/chamodshehanka/vibedj/internal/theme"
 )
 
@@ -32,16 +34,25 @@ type Server struct {
 	Cfg config.Config
 	Lib *library.Library
 
-	mu      sync.Mutex
-	screens map[chan []byte]bool
-	waiting map[int64]chan ack
-	seq     int64
-	state   json.RawMessage
-	stateAt time.Time
+	mu       sync.Mutex
+	screens  map[chan []byte]bool
+	waiting  map[int64]chan ack
+	seq      int64
+	state    json.RawMessage
+	stateAt  time.Time
+	reports  map[string]json.RawMessage
+	director directorBudget // the last preflight check and rehearsal, as the console reports them
 
 	// Crowd is set when phone voting is on. CrowdURLs are the addresses phones can use.
 	Crowd     crowd.Host
 	CrowdURLs []string
+	// Remote is the host's phone remote, when it is on. RemoteURLs are its addresses, without the key.
+	Remote     *remote.Key
+	RemoteURLs []string
+
+	// KeepAwake, when set, keeps the computer awake while autopilot plays.
+	KeepAwake *Awake
+	awakeOnce sync.Once
 
 	// Version is shown by /api/info. Quit, if set, stops VibeDJ when a newer one takes over.
 	Version string
@@ -54,7 +65,7 @@ type ack struct {
 }
 
 func New(cfg config.Config, lib *library.Library) *Server {
-	return &Server{Cfg: cfg, Lib: lib, screens: map[chan []byte]bool{}, waiting: map[int64]chan ack{}}
+	return &Server{Cfg: cfg, Lib: lib, screens: map[chan []byte]bool{}, waiting: map[int64]chan ack{}, reports: map[string]json.RawMessage{}}
 }
 
 // Start listens on 127.0.0.1 only.
@@ -181,6 +192,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			fail(w, 404, "Not analysed yet")
 		}
+	case p == "/api/sets":
+		writeJSON(w, 200, set.List())
+	case strings.HasPrefix(p, "/api/set/"):
+		s.setAPI(w, strings.TrimPrefix(p, "/api/set/"))
 	case p == "/api/meta" && r.Method == http.MethodPost:
 		var b struct {
 			ID       string  `json:"id"`
@@ -214,6 +229,44 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, 200, res)
+	case p == "/api/log" && r.Method == http.MethodPost:
+		var b struct {
+			Kind string `json:"kind"`
+			Text string `json:"text"`
+		}
+		if err := readBody(r, 4<<10, &b); err != nil {
+			fail(w, 400, "Bad JSON")
+			return
+		}
+		writeJSON(w, 200, map[string]bool{"ok": s.Note(b.Kind, b.Text) == nil})
+	case p == "/api/direct":
+		s.direct(w, r)
+	case p == "/api/remote-link" || p == "/api/remote-link/revoke":
+		s.remoteLink(w, r)
+	case p == "/api/preflight" || p == "/api/rehearsal":
+		// The console's reports on a set, which vibedj set check and vibedj set rehearse wait for.
+		if r.Method == http.MethodPost {
+			var raw json.RawMessage
+			if err := readBody(r, 256<<10, &raw); err != nil {
+				fail(w, 400, "Bad JSON")
+				return
+			}
+			s.mu.Lock()
+			s.reports[p] = raw
+			s.mu.Unlock()
+			writeJSON(w, 200, map[string]bool{"ok": true})
+			return
+		}
+		s.mu.Lock()
+		c := s.reports[p]
+		s.mu.Unlock()
+		if c == nil {
+			fail(w, 404, "Nothing has run yet")
+			return
+		}
+		writeJSON(w, 200, c)
+	case p == "/api/autopilot/progress":
+		s.progress(w, r)
 	case p == "/api/events":
 		s.events(w, r)
 	case p == "/api/state":
@@ -226,6 +279,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.mu.Lock()
 			s.state, s.stateAt = raw, time.Now()
 			s.mu.Unlock()
+			if s.KeepAwake != nil {
+				if st := pilotState(raw); st != "off" {
+					s.KeepAwake.Set(true)
+					s.awakeOnce.Do(func() { go s.watchAwake() })
+				}
+			}
 			writeJSON(w, 200, map[string]bool{"ok": true})
 			return
 		}
@@ -246,8 +305,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.mu.Lock()
 			if c, ok := s.waiting[b.CID]; ok {
 				delete(s.waiting, b.CID)
-				if len(b.Msg) > 300 {
-					b.Msg = b.Msg[:300]
+				// Long enough for autopilot's status and queue, which agents read through get_set.
+				if len(b.Msg) > 8000 {
+					b.Msg = b.Msg[:8000]
 				}
 				c <- ack{b.OK, b.Msg}
 			}
@@ -484,4 +544,30 @@ func serveImage(w http.ResponseWriter, r *http.Request, path string, ok bool) {
 	w.Header().Set("x-content-type-options", "nosniff")
 	w.Header().Set("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:")
 	http.ServeContent(w, r, filepath.Base(path), st.ModTime(), f)
+}
+
+// setAPI answers a set by name, with its songs found in the music folder and anything to look at before the event.
+func (s *Server) setAPI(w http.ResponseWriter, name string) {
+	problems := func(err error) {
+		ps, ok := errors.AsType[set.Problems](err)
+		if !ok {
+			ps = set.Problems{{Msg: err.Error()}}
+		}
+		writeJSON(w, 422, map[string]any{"error": "The set has problems", "problems": []set.Problem(ps)})
+	}
+	f, err := set.Load(name)
+	if errors.Is(err, set.ErrNoSet) {
+		fail(w, 404, err.Error())
+		return
+	}
+	if err != nil {
+		problems(err)
+		return
+	}
+	r, err := set.Resolve(f, s.Lib)
+	if err != nil {
+		problems(err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"set": r, "warnings": set.Check(r)})
 }

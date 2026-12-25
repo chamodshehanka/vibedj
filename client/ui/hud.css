@@ -35,3 +35,16 @@
 .toast .x{grid-column:3;grid-row:1;min-height:24px;width:24px;padding:0;background:none;border:0;color:var(--dim);font-size:18px;cursor:pointer}
 .toast .act{grid-column:2;justify-self:start;margin-top:6px;min-height:34px;padding:0 12px;border-radius:8px}
 @media (prefers-reduced-motion:reduce){.job *,.job *::after,.toast,.toast *{animation-duration:0s!important;transition:none!important}.job .scan::after{width:100%;opacity:.5}}
+/* Autopilot card */
+.pilot{margin-bottom:10px}.pilot.s-on{border-color:color-mix(in srgb,#14b8a6 60%,transparent)}
+.pilot .now,.pilot .nx{margin:4px 0;display:flex;flex-wrap:wrap;gap:6px;align-items:baseline}.pilot .now small,.pilot h3 small,.pilot .nx small{color:var(--dim);font-weight:500}
+.pilot .now b{font-size:17px;overflow-wrap:anywhere}
+.pilot .btns{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.pilot .btns button{min-height:34px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:none;color:var(--ink);font:inherit;font-weight:600;cursor:pointer}
+.pilot .btns .go{background:#1f9d4c;border-color:#1f9d4c;color:#fff}.pilot .btns .stop{border-color:#b3261e;color:inherit}
+.pilot h3{margin:10px 0 4px;font-size:14px;color:var(--dim)}
+.pilot .queue{display:grid;gap:2px;margin:0;padding:0;list-style:none;counter-reset:q}
+.pilot .queue li{display:flex;align-items:center;gap:4px;padding:3px 4px;border-radius:6px;border:1px solid transparent;cursor:grab;color:var(--ink);font-weight:500}
+.pilot .queue li.loaded{background:color-mix(in srgb,#14b8a6 14%,transparent)}.pilot .queue li.over{border-color:#14b8a6}
+.pilot .queue .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pilot .queue .t small{color:var(--dim)}
+.pilot .ic{flex:none;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:none;color:var(--dim);cursor:pointer;font-size:14px}.pilot .ic:disabled{opacity:.3;cursor:default}.pilot .ic.on{color:var(--ink);background:var(--line)}
+.pilot .inc{margin:0;padding:0;list-style:none;display:grid;gap:3px;font-size:14px}.pilot .inc .k-error{color:var(--bad)}.pilot .inc .k-warn{color:#e3a008}

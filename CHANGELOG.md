@@ -2,6 +2,25 @@
 
 VibeDJ uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. Before 1.0, a MINOR release can change settings or behaviour; PATCH releases only fix things.
 
+## Unreleased
+
+- Autopilot plays a whole set by itself: it loads the next song while one plays, mixes on a phrase before the song runs out, and does it again. It needs no AI and no internet. Touching a control takes it back, `Esc` takes over, and pausing never stops the music. A song that won't load is skipped.
+- Each mix suits the two songs: a beat matched blend with a bass swap when the tempos are within 8%, a clean fade when they aren't or a beat is unclear, a build and drop in lively sections, and play to the end for special songs.
+- Set files describe an event in sections that follow on, start at a time or start by hand. `vibedj set`, `vibedj set show` and `vibedj set check` list, show and check them. Paths outside the music folder are refused.
+- Moves, Auto mix and plans keep the beat when the console's tab is hidden. They used to stop with the screen.
+- A silence watchdog starts the next song, then the set's backup music, if the room goes quiet for 3 seconds. A pause for a speech fades the music out and back in. Rescues and speeches go to a log file for each day.
+- Songs are measured for loudness and their trim is set when they load, so songs sound about equally loud. Turn it off with **Match loudness**. Songs analysed before are measured again the next time they load.
+- `vibedj set check` and the console's **Check set** button read, decode and analyse every song of a set before the event, and list songs that won't play.
+- `--remote` gives the event's host a phone remote with big buttons: pause for a speech, bring the music back, next song, start a part of the set, and volume. It works on Wi-Fi and through the cloud voting service, needs its own QR code from the console, and can be revoked at once.
+- `vibedj set rehearse` plays a set jumping to just before each mix, and reports silence, clipping and rescues. CI rehearses a generated set in headless Chrome.
+- The fade transition starts the next song as soon as the last one is silent, a beat earlier than before.
+- Sections with `"order": "auto"` pick the best next song by tempo, key, artist and vibe, the same way every time, and say why.
+- While autopilot plays, crowd votes steer it: Hype and Chill lean the next picks, Drop asks for a drop, and Next song skips with a cooldown. A set can open a vote by itself every few songs.
+- An optional AI director reorders the next few songs between songs, within a budget for the evening (`directorBudget`, `directorPrice`). It can only choose songs of the set.
+- MCP tools for autopilot: `get_set`, `autopilot`, `queue_song` and `set_section`.
+- The panel shows autopilot at a glance: the song and its time left, the next song and when the mix starts, the queue to drag, lock and skip, and problems. The terminal screen shows it too, with `a` for autopilot and `n` for the next song.
+- While autopilot runs, the laptop is kept awake, battery power is pointed out, and progress is saved: after a reload or a crash, one click carries on with the same song and history.
+
 ## 0.6.0 (2026-12-25)
 
 - The console has a panel for every move: the AI's progress with a timer, the plan on a beat timeline with a playhead, Cancel, Go, Stop and Try again, ideas, and what you asked earlier. Auto mix and moves from agents show there too. It sits beside the decks and can be hidden.
