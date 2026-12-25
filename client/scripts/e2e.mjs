@@ -39,16 +39,23 @@ for (const k of ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY']) delet
 const server = spawn(bin, ['--plain', '--no-open', '--port', String(port)], { env, stdio: ['ignore', 'inherit', 'inherit'] });
 const chromes = [process.env.CHROME, 'google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].filter(Boolean);
 const chrome = chromes.find((c) => c.includes('/') ? existsSync(c) : spawnSync('which', [c]).status === 0);
-let browser = null, code = 1;
+let browser = null, code = 1, chromeLog = '';
 try {
   if (!chrome) throw Error('No Chrome found. Set CHROME to its path.');
   for (let i = 0; ; i++) { try { if ((await fetch(`http://localhost:${port}/api/info`)).ok) break; } catch { /* starting */ } if (i > 50) throw Error('VibeDJ did not start'); await sleep(200); }
-  browser = spawn(chrome, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--user-data-dir=' + join(home, 'chrome'), '--autoplay-policy=no-user-gesture-required', '--mute-audio', ...(process.env.CI ? ['--no-sandbox'] : []), `http://localhost:${port}/app/`], { stdio: 'ignore' });
-  for (let i = 0; ; i++) { const r = await fetch(`http://localhost:${port}/api/state`).then((x) => x.json()).catch(() => null); if (r && r.open && r.state) break; if (i > 100) throw Error('The console did not open in Chrome'); await sleep(300); }
+  // CI machines have no sound card and a small /dev/shm; these flags let Chrome run there.
+  browser = spawn(chrome, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--user-data-dir=' + join(home, 'chrome'), '--autoplay-policy=no-user-gesture-required', '--mute-audio',
+    '--disable-gpu', '--disable-dev-shm-usage', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
+    ...(process.env.CI ? ['--no-sandbox'] : []), `http://localhost:${port}/app/`], { stdio: ['ignore', 'ignore', 'pipe'] });
+  browser.stderr.on('data', (b) => { chromeLog = (chromeLog + b).slice(-6000); });
+  browser.on('exit', (c) => { if (c) chromeLog += '\nChrome exited with ' + c; });
+  // The console is open once it listens for commands; it posts its state only while it is visible or playing.
+  for (let i = 0; ; i++) { const r = await fetch(`http://localhost:${port}/api/state`).then((x) => x.json()).catch(() => null); if (r && r.open) break; if (i > 200) throw Error('The console did not open in Chrome. Chrome said:\n' + chromeLog); await sleep(300); }
+  await sleep(2000); // let it fetch the library and sets
   const run = (args) => spawnSync(bin, args, { env, stdio: 'inherit', timeout: 15 * 60e3 }).status;
   if (run(['--plain', 'set', 'check', 'CI']) > 1) throw Error('vibedj set check failed to run');
   code = run(['--plain', 'set', 'rehearse', 'CI']);
-  console.log(code === 0 ? 'End-to-end rehearsal passed.' : 'End-to-end rehearsal failed.');
+  console.log(code === 0 ? 'End-to-end rehearsal passed.' : 'End-to-end rehearsal failed.' + (chromeLog ? ' Chrome said:\n' + chromeLog : ''));
 } catch (e) { console.error(e.message); code = 1; }
 finally {
   browser?.kill(); server.kill();

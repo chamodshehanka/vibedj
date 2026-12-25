@@ -56,6 +56,8 @@ export default function Home() {
             <Card color="var(--a)"><h3>Finds the drop</h3><p>Tempo, first beat and drops are found while you keep mixing, then saved, so the next load is instant.</p><div className="wave" aria-hidden="true">{WAVE.map((h, i) => <i key={i} className={i < 30 ? '' : 'hot'} style={{ height: h + '%' }} />)}</div></Card>
             <Card color="#34A853"><h3>The crowd picks</h3><p>People scan a QR code to vote and send reactions. The winning vibe becomes the next move.</p><div className="votes" aria-hidden="true"><span style={{ width: '46%' }}>Hype it up</span><span style={{ width: '30%' }}>Keep it chill</span><span className="win" style={{ width: '88%' }}>Drop it!</span><span style={{ width: '38%' }}>Next song</span></div></Card>
             <Card className="w2" color="#c35ee8"><h3>Runs from the terminal too</h3><p>See both decks, search songs, type a vibe and open a crowd vote without leaving your shell.</p><img src={asset('terminal.png')} width={993} height={648} loading="lazy" alt="The terminal screen: deck A playing with its tempo and beats left, deck B paused, the crossfader, and a crowd vote with live bars" /></Card>
+            <Card className="w2" color="#14b8a6"><h3>Autopilot plays the whole night</h3><p>Write the event as a set: dinner, first dance, dancing. Autopilot mixes it on the beat, fades when tempos don't match, matches loudness, and says why it picked each song. Rehearse it in minutes before the night. If the room goes quiet, it starts the next song or the backup within seconds. Touch any control to take over.</p><div className="votes" aria-hidden="true"><span className="win" style={{ width: '92%' }}>Dancing · DJ 2 - Night Run · mix in 0:24</span><span style={{ width: '70%' }}>Next: close tempo, same key</span><span style={{ width: '54%' }}>Then: a little faster, to build</span></div></Card>
+            <Card color="#FF6D01"><h3>A remote for the host</h3><p>The host scans a private QR code and gets big buttons: pause the music for a speech, next song, start the first dance, volume. The audience's vote link can't reach them.</p></Card>
             <Card color="var(--b)"><h3>Your music folder</h3><p>MP3, M4A, AAC, WAV, FLAC, OGG, Opus and AIFF, in subfolders too. Song audio never leaves your computer.</p></Card>
             <Card color="#e8504f"><h3>Headphone cue</h3><p>Hear the next song before the room does, split left and right on one pair with a DJ splitter cable.</p></Card>
             <Card color="#FBBC04"><h3>Tracks from a prompt</h3><p>Make instrumentals with Google Lyria before your set, using <code>vibedj generate</code>, then mix them live.</p></Card>
@@ -85,7 +87,7 @@ export default function Home() {
       <tr><td>Hot cues 1 to 4</td><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></td><td><kbd>7</kbd> <kbd>8</kbd> <kbd>9</kbd> <kbd>0</kbd></td></tr>
       <tr><td>High, Mid, Low</td><td><kbd>Q</kbd><kbd>A</kbd> <kbd>W</kbd><kbd>S</kbd> <kbd>E</kbd><kbd>D</kbd></td><td><kbd>U</kbd><kbd>J</kbd> <kbd>I</kbd><kbd>K</kbd> <kbd>O</kbd><kbd>L</kbd></td></tr>
       <tr><td>Filter, Volume</td><td><kbd>R</kbd><kbd>F</kbd> <kbd>T</kbd><kbd>G</kbd></td><td><kbd>P</kbd><kbd>;</kbd> <kbd>Y</kbd><kbd>H</kbd></td></tr>
-      <tr><td>Mixer</td><td colSpan={2}>Crossfader <kbd>←</kbd> <kbd>→</kbd>, <kbd>Space</kbd> Go, <kbd>Esc</kbd> stop, <kbd>Enter</kbd> auto mix, <kbd>B</kbd> prompt, <kbd>{"\\"}</kbd> library</td></tr>
+      <tr><td>Mixer</td><td colSpan={2}>Crossfader <kbd>←</kbd> <kbd>→</kbd>, <kbd>Space</kbd> Go, <kbd>Esc</kbd> stop, <kbd>Enter</kbd> auto mix, <kbd>Shift</kbd>+<kbd>Enter</kbd> autopilot, <kbd>B</kbd> prompt, <kbd>{"\\"}</kbd> library</td></tr>
       </tbody></table>
           </details>
         </section>
@@ -112,7 +114,7 @@ export default function Home() {
       </section>
         <section id="mcp">
           <h2>Let an agent DJ</h2>
-          <p className="sub">VibeDJ is also an MCP server. An agent can read the decks, search your songs and send a whole timed move in one call, so it spends few tokens.</p>
+          <p className="sub">VibeDJ is also an MCP server. An agent can read the decks, search your songs and send a whole timed move in one call, so it spends few tokens. It can also run autopilot: start a set, queue a song of it, or move to the next section.</p>
           <Code copy="claude mcp add vibedj -- vibedj mcp"><span className="c"># Claude Code</span>{'\nclaude mcp add vibedj -- vibedj mcp'}</Code>
           <Code copy={'{ "mcpServers": { "vibedj": { "command": "vibedj", "args": ["mcp"] } } }'}><span className="c"># Claude Desktop, Antigravity (~/.gemini/config/mcp_config.json), Cursor (~/.cursor/mcp.json)</span>{'\n{ "mcpServers": { "vibedj": { "command": "vibedj", "args": ["mcp"] } } }'}</Code>
           <p className="note">Then ask: "Look at my library and play a 20 minute warm-up set, starting around 120 BPM."</p>
