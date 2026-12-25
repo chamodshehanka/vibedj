@@ -13,6 +13,7 @@ install: client
 	CGO_ENABLED=0 go install -trimpath -ldflags "$(LDFLAGS)" ./cmd/vibedj
 
 test:
+	cd client && npm test
 	go vet ./...
 	go test ./...
 
