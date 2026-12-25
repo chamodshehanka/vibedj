@@ -1017,7 +1017,26 @@ function showPilot() {
   b.setAttribute('aria-pressed', String(st === 'on'));
   b.title = st === 'off' ? 'Play the chosen set by itself (Shift+Enter)' : st === 'on' ? 'Pause autopilot. The music keeps playing (Shift+Enter)' : 'Carry on with the set (Shift+Enter)';
 }
-pilot.onChange = () => { showPilot(); void keepAwake(); };
+pilot.onChange = () => { showPilot(); void keepAwake(); publishPilot(); };
+/** Sends autopilot's state to the panel. */
+function publishPilot() {
+  if (pilot.state === 'off') { if (bus.pilot()) bus.setPilot(null); return; }
+  const st = pilot.status(), k = st.deck ? S[st.deck] : null;
+  bus.setPilot({
+    status: st, upcoming: pilot.upcoming(8), speech: !!speech, incidents,
+    left: k && !k.song.wrap ? Math.max(0, dur(k) - fresh(k)) : null,
+    mixIn: k && st.mixIn !== null ? st.mixIn * 60 / bpm(k) : null,
+    act: (a, id, to) => {
+      if (a === 'takeover') takeOver();
+      else if (a === 'skip' && id) pilot.skipSong(id);
+      else if ((a === 'lock' || a === 'unlock') && id) pilot.lock(id, a === 'lock');
+      else if (a === 'move' && id) pilot.move(id, to ?? 0);
+      else void pilotDo(a);
+      publishPilot();
+    },
+  });
+}
+let lastPublish = 0;
 /** The set file autopilot plays, by name. */
 let pilotFile = '';
 /** Fetches a set from the server, with its songs found in the music folder. */
@@ -1242,7 +1261,7 @@ function logic() {
     AU.apply(S); moving = true;
   }
   if (plan && plan.run) { runPlan(plan); moving = true; }
-  pilot.step(); saveProgress(now); if (now - lastDog >= 100) { lastDog = now; dog.step(); } if (AU.ctx) watchOutput();
+  pilot.step(); saveProgress(now); if (now - lastPublish > 500 && pilot.state !== 'off' && document.visibilityState === 'visible') { lastPublish = now; publishPilot(); } if (now - lastDog >= 100) { lastDog = now; dog.step(); } if (AU.ctx) watchOutput();
 }
 try {
   // Timers in a worker keep running in a hidden tab, where the page's own timers slow down to once a second or less.

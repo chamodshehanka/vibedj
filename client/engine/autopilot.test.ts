@@ -116,3 +116,19 @@ test('a section with a start time takes over when its time comes', async () => {
 test('times after midnight', () => {
   assert.ok(due('00:30', 40, '22:00')); assert.ok(!due('00:30', 23 * 60, '22:00')); assert.ok(due('19:00', 19 * 60));
 });
+
+test('the queue can be changed during a set without a gap', async () => {
+  const desk = new Desk(), songs = Array.from({ length: 8 }, (_, i) => song(i));
+  const ap = new Autopilot(desk); ap.start({ name: 'x', backup: [], sections: [{ id: 'main', start: 'after', order: 'list', songs }] });
+  await play(ap, desk, 20);
+  assert.deepEqual(ap.upcoming(4).map((u) => u.song.id), ['s1', 's2', 's3', 's4']);
+  assert.ok(ap.upcoming()[0].loaded);
+  ap.move('s5', 0); await play(ap, desk, 2);
+  assert.equal(ap.next?.song.id, 's5', 'the waiting song was swapped while there was time');
+  ap.skipSong('s2'); ap.lock('s4');
+  assert.deepEqual(ap.upcoming(4).map((u) => u.song.id), ['s5', 's1', 's3', 's4']);
+  assert.ok(ap.upcoming(4)[3].locked);
+  await play(ap, desk, 800);
+  assert.deepEqual(ap.played.slice(0, 6), ['s0', 's5', 's1', 's3', 's4', 's6']);
+  assert.ok(desk.longest < 0.5, String(desk.longest));
+});

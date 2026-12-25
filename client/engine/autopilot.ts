@@ -77,6 +77,10 @@ export class Autopilot {
   reason = '';
   note = '';
   private loading = false;
+  /** Songs the DJ moved, in the order they want them, and songs they skipped or locked. */
+  front: string[] = [];
+  skipped = new Set<string>();
+  locked = new Set<string>();
   private after: (() => void) | null = null;
   private forced = false;
   private forcedAt = -1;
@@ -89,7 +93,7 @@ export class Autopilot {
   /** Starts a set from its first section, or carries on with whatever is playing. */
   start(set: PlaySet, section = 0, played: string[] = []) {
     this.set = set; this.part = Math.max(0, Math.min(set.sections.length - 1, section)); this.played = [...played]; this.failed.clear();
-    this.cur = null; this.next = null; this.after = null; this.forced = false; this.forcedAt = -1; this.wanted = null; this.stoppedAt = null;
+    this.cur = null; this.next = null; this.after = null; this.forced = false; this.front = []; this.skipped.clear(); this.locked.clear(); this.forcedAt = -1; this.wanted = null; this.stoppedAt = null;
     this.state = 'on'; this.adopt(); this.tell('Autopilot is playing ' + (set.name || 'the set') + '.');
   }
   /** Stops deciding. The music keeps playing. */
@@ -105,6 +109,45 @@ export class Autopilot {
     // A song already waiting from another section is put back.
     if (this.next && this.next.part !== i && !this.after) this.next = null;
     this.tell('Starting ' + id + ' at the next phrase.'); return true;
+  }
+
+  /** The next n songs as things stand, with their sections. The first is the one already waiting, if any. */
+  upcoming(n = 8): { song: SetSong; section: string; locked: boolean; loaded: boolean }[] {
+    if (!this.set) return [];
+    const s = this.set, out: { song: SetSong; section: string; locked: boolean; loaded: boolean }[] = [], played = [...this.played];
+    let playing = this.cur ? this.cur.song : null, part = this.part;
+    if (this.next) { out.push({ song: this.next.song, section: s.sections[this.next.part].id, locked: this.locked.has(this.next.song.id), loaded: true }); played.push(this.next.song.id); playing = this.next.song; part = this.next.part; }
+    while (out.length < n) {
+      const got = this.choose(played, playing, part); if (!got || out.some((o) => o.song.id === got.song.id)) break;
+      out.push({ song: got.song, section: s.sections[got.part].id, locked: this.locked.has(got.song.id), loaded: false });
+      played.push(got.song.id); playing = got.song; part = got.part;
+    }
+    return out;
+  }
+  /** Puts the queue in the order given by song ids. The song already loaded is swapped only if there is time. */
+  reorder(ids: string[]) {
+    this.front = ids.filter((id, i) => ids.indexOf(id) === i);
+    this.swap(); this.onChange();
+  }
+  /** Moves one song in the queue to a new place. */
+  move(id: string, to: number) {
+    const ids = this.upcoming(50).map((u) => u.song.id).filter((x) => x !== id);
+    ids.splice(Math.max(0, Math.min(ids.length, to)), 0, id); this.reorder(ids);
+  }
+  /** Leaves a song out of this set. */
+  skipSong(id: string) { this.skipped.add(id); this.front = this.front.filter((x) => x !== id); this.swap(); this.onChange(); }
+  /** Keeps a song where it is in the queue, whatever picks the songs. */
+  lock(id: string, on = true) {
+    if (on) { const ids = this.upcoming(50).map((u) => u.song.id), at = ids.indexOf(id); if (at >= 0) this.front = ids.slice(0, at + 1).concat(this.front.filter((x) => !ids.slice(0, at + 1).includes(x))); this.locked.add(id); }
+    else this.locked.delete(id);
+    this.onChange();
+  }
+  /** After the queue changed: a waiting song that is no longer next is put back, unless its mix is about to start. */
+  private swap() {
+    const n = this.next; if (!n || this.after) return;
+    const c = this.cur ? this.h.deck(this.cur.d) : null, soon = c && n.mixAt !== undefined && n.mixAt - c.beat < 16;
+    const want = this.choose(this.played, this.cur ? this.cur.song : null);
+    if (this.skipped.has(n.song.id) ? !soon : want && want.song.id !== n.song.id && !soon) this.next = null;
   }
 
   /** For the silence watchdog: start the song waiting on the other deck now. False when there is none. */
@@ -171,23 +214,25 @@ export class Autopilot {
   }
 
   /** The next song to play, and its section. Moves to the next section when one runs out of songs. */
-  private choose(): { song: SetSong; part: number; reason: string } | null {
-    const s = this.set!; let i = this.part;
+  private choose(played = this.played, playing: SetSong | null = this.cur ? this.cur.song : null, from = this.part): { song: SetSong; part: number; reason: string } | null {
+    const s = this.set!; let i = from;
     if (this.wanted !== null) i = this.wanted;
     else {
       // A section with a start time takes over once its time has come.
       const now = this.h.minutes();
       for (let j = s.sections.length - 1; j > i; j--) { const x = s.sections[j]; if (x.start === 'time' && x.from && due(x.from, now, s.sections[i].from)) { i = j; break; } }
     }
-    const playing = this.cur ? this.cur.song : null, ok = (x: SetSong) => !this.failed.has(x.id) && x.id !== (playing && playing.id);
+    const ok = (x: SetSong) => !this.failed.has(x.id) && !this.skipped.has(x.id) && x.id !== (playing && playing.id);
     for (let j = i; j < s.sections.length; j++) {
-      const p = s.sections[j], fresh = p.songs.filter((x) => ok(x) && !this.played.includes(x.id));
-      const got = fresh.length ? this.pick(p, fresh, this.played, playing) : null;
+      const p = s.sections[j], fresh = p.songs.filter((x) => ok(x) && !played.includes(x.id));
+      // Songs the DJ put in order come first, in that order.
+      const first = this.front.map((id) => fresh.find((x) => x.id === id)).find((x) => x);
+      const got = first ? { song: first, reason: this.locked.has(first.id) ? 'locked in place by the DJ' : 'put in order by the DJ' } : fresh.length ? this.pick(p, fresh, played, playing) : null;
       if (got) return { ...got, part: j };
       // Out of songs: go on to the next section if it follows by itself. Otherwise play this one again, oldest first.
       const n = s.sections[j + 1];
       if (n && n.start === 'after' && this.wanted === null) continue;
-      const again = p.songs.filter(ok).sort((x, y) => this.played.lastIndexOf(x.id) - this.played.lastIndexOf(y.id));
+      const again = p.songs.filter(ok).sort((x, y) => played.lastIndexOf(x.id) - played.lastIndexOf(y.id));
       if (again.length) return { song: again[0], part: j, reason: 'the section has played every song, so it plays them again' };
       return null;
     }
@@ -238,6 +283,7 @@ export class Autopilot {
       if (this.forcedAt <= started) this.forced = false;
       if (this.wanted === n.part) this.wanted = null;
       if (this.played.at(-1) !== n.song.id) this.played.push(n.song.id);
+      this.front = this.front.filter((x) => x !== n.song.id);
       this.note = 'Playing ' + n.song.title + '.';
     };
   }

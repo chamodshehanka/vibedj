@@ -190,3 +190,35 @@ func TestThemePick(t *testing.T) {
 		t.Fatal("esc must not save")
 	}
 }
+
+func TestPilotLine(t *testing.T) {
+	m, _ := setup(t, true)
+	if m.drawPilot(80) != nil {
+		t.Fatal("autopilot shown while off")
+	}
+	b := 12.0
+	m.d.Autopilot = &pilot{State: "on", Set: "Party", Section: "dancing", Song: &pilotSong{Title: "One", Artist: "Artist"}, MixIn: &b, Transition: "Blends over 8 bars \x1b[2J"}
+	raw := strings.Join(m.drawPilot(80), "\n")
+	out := ansiStrip(raw)
+	for _, want := range []string{"Autopilot", "Party · dancing", "Artist - One", "Next: choosing", "mix in 12 beats", "Blends over 8 bars"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in %q", want, out)
+		}
+	}
+	if strings.Contains(raw, "\x1b[2J") {
+		t.Fatal("escape codes from the console reached the terminal")
+	}
+}
+
+func ansiStrip(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == 0x1b && i+1 < len(s) && s[i+1] == '[' {
+			for i += 2; i < len(s) && (s[i] < 0x40 || s[i] > 0x7e); i++ {
+			}
+			continue
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
