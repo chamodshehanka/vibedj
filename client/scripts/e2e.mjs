@@ -43,11 +43,12 @@ let browser = null, code = 1, chromeLog = '';
 try {
   if (!chrome) throw Error('No Chrome found. Set CHROME to its path.');
   for (let i = 0; ; i++) { try { if ((await fetch(`http://localhost:${port}/api/info`)).ok) break; } catch { /* starting */ } if (i > 50) throw Error('VibeDJ did not start'); await sleep(200); }
-  // CI machines have no sound card and a small /dev/shm; these flags let Chrome run there.
+  // CI machines have no GPU and a small /dev/shm: draw the 3D console in software, as they must.
   browser = spawn(chrome, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--user-data-dir=' + join(home, 'chrome'), '--autoplay-policy=no-user-gesture-required', '--mute-audio',
-    '--disable-gpu', '--disable-dev-shm-usage', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
+    '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
     ...(process.env.CI ? ['--no-sandbox'] : []), `http://localhost:${port}/app/`], { stdio: ['ignore', 'ignore', 'pipe'] });
-  browser.stderr.on('data', (b) => { chromeLog = (chromeLog + b).slice(-6000); });
+  // Keep Chrome's own errors for the report, without the harmless D-Bus noise of a machine with no desktop.
+  browser.stderr.on('data', (b) => { chromeLog = (chromeLog + String(b).split('\n').filter((l) => l && !/dbus|DBus/.test(l)).map((l) => l + '\n').join('')).slice(-6000); });
   browser.on('exit', (c) => { if (c) chromeLog += '\nChrome exited with ' + c; });
   // The console is open once it listens for commands; it posts its state only while it is visible or playing.
   for (let i = 0; ; i++) { const r = await fetch(`http://localhost:${port}/api/state`).then((x) => x.json()).catch(() => null); if (r && r.open) break; if (i > 200) throw Error('The console did not open in Chrome. Chrome said:\n' + chromeLog); await sleep(300); }
