@@ -61,7 +61,7 @@ export interface Status {
 
 const other = (d: DeckId): DeckId => (d === 'a' ? 'b' : 'a');
 /** The mix starts on a 16-beat phrase, with 8 beats to spare before the song runs out. */
-const PHRASE = 16, SPARE = 8, GAP = 2;
+const PHRASE = 16, SPARE = 8, GAP = 2, STUCK = 4;
 
 interface Slot { d: DeckId; song: SetSong; part: number }
 
@@ -86,6 +86,9 @@ export class Autopilot {
   private forcedAt = -1;
   private wanted: number | null = null;
   private stoppedAt: number | null = null;
+  private lastBeat = -1;
+  private movedAt = 0;
+  private stuckTold = false;
   onChange: () => void = () => {};
 
   constructor(private h: Hands, public pick: Picker = inOrder) {}
@@ -163,9 +166,14 @@ export class Autopilot {
     if (this.after) { if (!h.moving()) { const f = this.after; this.after = null; f(); this.onChange(); } return; }
     if (!this.cur) { this.begin(); return; }
     const c = h.deck(this.cur.d), o = h.deck(other(this.cur.d));
-    if (!c.on) {
+    // A deck that says it plays but hasn't moved for a few seconds has failed: treat it as stopped.
+    if (c.on && Math.abs(c.beat - this.lastBeat) > 0.01) { this.lastBeat = c.beat; this.movedAt = h.now(); }
+    const stuck = c.on && h.now() - this.movedAt > STUCK;
+    if (stuck && !this.stuckTold) { this.stuckTold = true; this.tell('Deck ' + c.d.toUpperCase() + ' stopped moving, so autopilot moves on.'); }
+    if (!stuck) this.stuckTold = false;
+    if (!c.on || stuck) {
       // The DJ moved to the other deck by hand: follow them.
-      if (o.on) { this.adopt(); return; }
+      if (o.on && !stuck) { this.adopt(); return; }
       this.stoppedAt ??= h.now();
       // The song has ended. A planned stop waits a moment; anything else starts the next song straight away.
       if (this.next) { if (this.next.t?.kind !== 'none' || h.now() - this.stoppedAt >= GAP) this.mix(this.kickoff(this.next.d)); }
@@ -201,7 +209,7 @@ export class Autopilot {
   /** Takes whatever is playing as the current song. */
   private adopt() {
     const a = this.h.deck('a'), b = this.h.deck('b'), on = a.on && b.on ? null : a.on ? a : b.on ? b : null;
-    this.next = null; this.after = null;
+    this.next = null; this.after = null; this.lastBeat = -1; this.movedAt = this.h.now();
     if (!on) { this.cur = null; return; }
     const song = this.find(on.song);
     this.cur = { d: on.d, song: song ? song.song : { id: on.song || '', rel: '', title: 'the song on deck ' + on.d.toUpperCase(), artist: '', duration: null, bpm: null, key: null }, part: song ? song.part : this.part };
@@ -278,7 +286,7 @@ export class Autopilot {
   private mix(t: Transition) {
     const n = this.next!, started = this.h.now(); this.h.run(t);
     this.after = () => {
-      this.cur = { d: n.d, song: n.song, part: n.part }; this.next = null; this.part = n.part; this.stoppedAt = null;
+      this.cur = { d: n.d, song: n.song, part: n.part }; this.next = null; this.part = n.part; this.stoppedAt = null; this.movedAt = this.h.now(); this.lastBeat = -1;
       // A request to move on made during this mix is for the next one.
       if (this.forcedAt <= started) this.forced = false;
       if (this.wanted === n.part) this.wanted = null;

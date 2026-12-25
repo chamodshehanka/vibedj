@@ -9,6 +9,7 @@ const song = (i: number, bpm = 120 + (i % 5), duration = 180): SetSong => ({ id:
 /** A pretend console: decks that play in time, and plans that run their play and pause steps on the beat. */
 class Desk implements Hands {
   t = 0; wall = 20 * 60; loads: string[] = []; bad = new Set<string>(); runs: Transition[] = []; said: string[] = [];
+  frozen: DeckId | null = null;
   decks: Record<DeckId, { s: SetSong | null; on: boolean; pos: number }> = { a: { s: null, on: false, pos: 0 }, b: { s: null, on: false, pos: 0 } };
   plan: { t: Transition; t0: number; bpm: number; i: number; end: number } | null = null;
   silent = 0; longest = 0; started = false;
@@ -32,7 +33,7 @@ class Desk implements Hands {
   say(text: string) { this.said.push(text); }
   async tick(dt: number) {
     this.t += dt; this.wall += dt / 60;
-    for (const k of Object.values(this.decks)) if (k.on) { k.pos += dt; if (k.s && k.pos >= k.s.duration!) k.on = false; }
+    for (const [d, k] of Object.entries(this.decks)) if (k.on && d !== this.frozen) { k.pos += dt; if (k.s && k.pos >= k.s.duration!) k.on = false; }
     const p = this.plan;
     if (p) {
       const b = (this.t - p.t0) * p.bpm / 60;
@@ -131,4 +132,21 @@ test('the queue can be changed during a set without a gap', async () => {
   await play(ap, desk, 800);
   assert.deepEqual(ap.played.slice(0, 6), ['s0', 's5', 's1', 's3', 's4', 's6']);
   assert.ok(desk.longest < 0.5, String(desk.longest));
+});
+
+test('a deck that stops moving is treated as stopped, and the next song starts', async () => {
+  const desk = new Desk(), songs = Array.from({ length: 4 }, (_, i) => song(i));
+  const ap = new Autopilot(desk); ap.start({ name: 'x', backup: [], sections: [{ id: 'main', start: 'after', order: 'list', songs }] });
+  await play(ap, desk, 20); const d = ap.cur!.d; desk.frozen = d;
+  await play(ap, desk, 6);
+  assert.equal(ap.cur?.song.id, 's1'); assert.equal(desk.decks[d].on, false, 'the frozen deck was stopped');
+  assert.match(desk.said.join(' '), /stopped moving/);
+});
+
+test('pausing for a while and resuming is not mistaken for a stuck deck', async () => {
+  const desk = new Desk(), songs = Array.from({ length: 4 }, (_, i) => song(i));
+  const ap = new Autopilot(desk); ap.start({ name: 'x', backup: [], sections: [{ id: 'main', start: 'after', order: 'list', songs }] });
+  await play(ap, desk, 20); ap.pause(); const d = ap.cur!.d; desk.decks[d].on = false; await play(ap, desk, 30);
+  desk.decks[d].on = true; ap.resume(); await play(ap, desk, 3);
+  assert.equal(ap.cur?.song.id, 's0');
 });
