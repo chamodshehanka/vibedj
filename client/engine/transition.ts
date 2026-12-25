@@ -66,7 +66,7 @@ function fade(f: DeckId, t: DeckId, n: number): Step[] {
     set(f, 'vol', 0, 0, n), set(f, 'filter', 0.3, n / 2, n / 2),
     { do: 'pause', deck: f, beat: n }, ...reset(f, n),
     set(t, 'tempo', 0, n), set(t, 'low', 0.5, n), set(t, 'vol', 0.85, n), set(null, 'xf', side(t), n),
-    { do: 'play', deck: t, beat: n + 1 },
+    { do: 'play', deck: t, beat: n }, // the old song is silent and paused by then
   ];
 }
 function drop(f: DeckId, t: DeckId, n: number, sync: boolean): Step[] {

@@ -35,6 +35,8 @@ export interface Hands {
   /** True while a plan is waiting or running. */
   moving(): boolean;
   say(text: string): void;
+  /** Moves a deck to a beat. Only rehearsals use it. */
+  seek?(d: DeckId, beat: number): void;
 }
 
 /** Picks the next song of a section. The default plays them in the order of the set. */
@@ -64,6 +66,8 @@ export interface Status {
 const other = (d: DeckId): DeckId => (d === 'a' ? 'b' : 'a');
 /** The mix starts on a 16-beat phrase, with 8 beats to spare before the song runs out. */
 const PHRASE = 16, SPARE = 8, GAP = 2, STUCK = 4;
+/** In a rehearsal, how many beats of each song play before its mix: about 30 seconds. */
+export const LEAD = 64;
 
 interface Slot { d: DeckId; song: SetSong; part: number }
 
@@ -91,6 +95,9 @@ export class Autopilot {
   private lastBeat = -1;
   private movedAt = 0;
   private stuckTold = false;
+  /** A rehearsal jumps to just before each mix, so a whole set's transitions can be heard in minutes. */
+  rehearse = false;
+  private jumped: string | null = null;
   onChange: () => void = () => {};
 
   constructor(private h: Hands, public pick: Picker = inOrder) {}
@@ -186,6 +193,11 @@ export class Autopilot {
     if (!this.next) { if (!o.on) this.prepare(); return; }
     if (o.on) return; // Someone started the next deck by hand. Wait for one of them to stop.
     const t = this.next.t ??= this.transition(this.forced);
+    if (this.rehearse && h.seek && this.jumped !== this.cur.song.id && this.next.mixAt === undefined && !this.forced) {
+      this.jumped = this.cur.song.id;
+      const target = (t.kind === 'none' ? c.endBeat : Math.floor((c.endBeat - t.beats - SPARE) / PHRASE) * PHRASE) - LEAD;
+      if (target > c.beat + 8) { h.seek(this.cur.d, target); this.lastBeat = -1; this.movedAt = h.now(); return; }
+    }
     if (t.kind === 'none') return; // Plays to the end, then the next song starts after a short gap.
     if (this.next.mixAt === undefined) {
       const at = Math.floor((c.endBeat - t.beats - SPARE) / PHRASE) * PHRASE;

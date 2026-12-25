@@ -40,7 +40,7 @@ type Server struct {
 	seq     int64
 	state   json.RawMessage
 	stateAt time.Time
-	check   json.RawMessage // the last preflight check, as the console reports it
+	reports map[string]json.RawMessage // the last preflight check and rehearsal, as the console reports them
 
 	// Crowd is set when phone voting is on. CrowdURLs are the addresses phones can use.
 	Crowd     crowd.Host
@@ -64,7 +64,7 @@ type ack struct {
 }
 
 func New(cfg config.Config, lib *library.Library) *Server {
-	return &Server{Cfg: cfg, Lib: lib, screens: map[chan []byte]bool{}, waiting: map[int64]chan ack{}}
+	return &Server{Cfg: cfg, Lib: lib, screens: map[chan []byte]bool{}, waiting: map[int64]chan ack{}, reports: map[string]json.RawMessage{}}
 }
 
 // Start listens on 127.0.0.1 only.
@@ -240,7 +240,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]bool{"ok": s.Note(b.Kind, b.Text) == nil})
 	case p == "/api/remote-link" || p == "/api/remote-link/revoke":
 		s.remoteLink(w, r)
-	case p == "/api/preflight":
+	case p == "/api/preflight" || p == "/api/rehearsal":
+		// The console's reports on a set, which vibedj set check and vibedj set rehearse wait for.
 		if r.Method == http.MethodPost {
 			var raw json.RawMessage
 			if err := readBody(r, 256<<10, &raw); err != nil {
@@ -248,16 +249,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			s.mu.Lock()
-			s.check = raw
+			s.reports[p] = raw
 			s.mu.Unlock()
 			writeJSON(w, 200, map[string]bool{"ok": true})
 			return
 		}
 		s.mu.Lock()
-		c := s.check
+		c := s.reports[p]
 		s.mu.Unlock()
 		if c == nil {
-			fail(w, 404, "No check has run")
+			fail(w, 404, "Nothing has run yet")
 			return
 		}
 		writeJSON(w, 200, c)

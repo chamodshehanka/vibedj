@@ -31,6 +31,8 @@ class Desk implements Hands {
   }
   moving() { return !!this.plan; }
   say(text: string) { this.said.push(text); }
+  seeks = 0;
+  seek(d: DeckId, beat: number) { const k = this.decks[d]; k.pos = beat * 60 / (k.s?.bpm ?? 120); this.seeks++; }
   async tick(dt: number) {
     this.t += dt; this.wall += dt / 60;
     for (const [d, k] of Object.entries(this.decks)) if (k.on && d !== this.frozen) { k.pos += dt; if (k.s && k.pos >= k.s.duration!) k.on = false; }
@@ -149,4 +151,15 @@ test('pausing for a while and resuming is not mistaken for a stuck deck', async 
   await play(ap, desk, 20); ap.pause(); const d = ap.cur!.d; desk.decks[d].on = false; await play(ap, desk, 30);
   desk.decks[d].on = true; ap.resume(); await play(ap, desk, 3);
   assert.equal(ap.cur?.song.id, 's0');
+});
+
+test('a rehearsal jumps to just before each mix, and every mix still happens', async () => {
+  const desk = new Desk(), songs = Array.from({ length: 6 }, (_, i) => song(i));
+  const ap = new Autopilot(desk); ap.rehearse = true;
+  ap.start({ name: 'x', backup: [], sections: [{ id: 'main', start: 'after', order: 'list', songs }] });
+  await play(ap, desk, 6 * 70); // the songs are 3 minutes long, so a full play would take 18
+  assert.deepEqual(ap.played.slice(0, 6), ['s0', 's1', 's2', 's3', 's4', 's5']);
+  assert.ok(desk.seeks >= 5, 'jumped ' + desk.seeks);
+  assert.ok(desk.runs.length >= 5, 'mixes ' + desk.runs.length);
+  assert.ok(desk.longest < 0.5, String(desk.longest));
 });

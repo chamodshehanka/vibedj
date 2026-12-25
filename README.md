@@ -254,6 +254,14 @@ vibedj set check Party     # mistakes, songs too far apart in tempo to beat matc
 
 Mistakes name the section and the song, such as `section "dancing", song "x.mp3": not found in the music folder`. When the console is open, `set check` also has it read, decode and analyse every song, one at a time while the music plays, and lists songs that won't play or whose beat is hard to hear. What it learns is saved, so the songs load at once later and a second check is quick. The **Check set** button in the console's footer does the same. Then choose the set in the console's footer and press **Autopilot**. An agent can do the same with a console command (`{"t":"autopilot","action":"start","set":"Party"}`; also `pause`, `resume`, `next`, `section`, `stop` and `status`).
 
+### Rehearse before the event
+
+```bash
+vibedj set rehearse Party
+```
+
+With the console open, autopilot plays the set but jumps to about 30 seconds before each mix, so you hear every transition of a long set in minutes. Every section follows the one before, even ones with a start time. At the end it lists each mix and checks for silence over 2 seconds, clipping, songs that failed and watchdog rescues; it exits with an error if any happened, so it can run in a script. `make e2e` does the same with generated songs in headless Chrome, as CI does. [docs/autopilot-soak.md](docs/autopilot-soak.md) lists the longer tests to run on the event laptop.
+
 ### The host's phone remote
 
 Start VibeDJ with `--remote` and press **Remote** in the console's footer. The event's host scans the QR code and gets big buttons: **Pause for a speech** (the music fades out, and the watchdog knows the silence is planned), **Bring the music back**, **Next song**, a button for each part of the set (such as `first-dance`), and the volume. Banners say when the phone can't reach the laptop.

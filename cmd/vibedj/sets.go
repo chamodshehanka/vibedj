@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -26,6 +27,8 @@ Usage
   vibedj set                 List sets
   vibedj set show <name>     Show a set's sections and songs
   vibedj set check <name>    Check a set before the event
+  vibedj set rehearse <name> Hear every transition of the set in minutes: autopilot jumps to 30 seconds
+                             before each mix. Needs the console open. Fails on silence, clipping or rescues.
 `
 
 // sets runs "vibedj set ...". It returns the exit code.
@@ -42,7 +45,7 @@ func sets(args []string) int {
 		tui.Table("Sets", rows, "Sets go in "+set.Dir()+" as <name>.json. The README has a full example.")
 		return 0
 	}
-	if len(args) < 2 || (args[0] != "show" && args[0] != "check") {
+	if len(args) < 2 || (args[0] != "show" && args[0] != "check" && args[0] != "rehearse") {
 		tui.Help(os.Stderr, setHelp)
 		return 2
 	}
@@ -62,6 +65,9 @@ func sets(args []string) int {
 	if err != nil {
 		report(err)
 		return 1
+	}
+	if args[0] == "rehearse" {
+		return rehearse(cfg.Port, name)
 	}
 	if args[0] == "show" {
 		for _, p := range r.Sections {
@@ -192,11 +198,17 @@ func preflight(port int, name string) (check, error) {
 	if err := localJSON(port, "POST", "/api/command", map[string]any{"t": "preflight", "set": name}, nil); err != nil {
 		return c, fmt.Errorf("the songs were not decoded: %v", err)
 	}
-	last := -1
+	last, seen, heard := -1, int64(0), time.Now()
 	for {
 		time.Sleep(time.Second)
+		if time.Since(heard) > time.Minute {
+			return c, errors.New("the console stopped reporting; is it still open?")
+		}
 		if err := localJSON(port, "GET", "/api/preflight", nil, &c); err != nil || c.Set != name || c.At < start {
 			continue
+		}
+		if c.At != seen {
+			seen, heard = c.At, time.Now()
 		}
 		if c.Done != last && c.Total > 0 {
 			last = c.Done
@@ -241,4 +253,89 @@ func localJSON(port int, method, path string, in, out any) error {
 		return nil
 	}
 	return json.Unmarshal(b, out)
+}
+
+// rehearsal is a rehearsal's report, as the console posts it.
+type rehearsal struct {
+	Set     string `json:"set"`
+	Running bool   `json:"running"`
+	Songs   int    `json:"songs"`
+	Total   int    `json:"total"`
+	Mixes   []struct {
+		To  string `json:"to"`
+		How string `json:"how"`
+	} `json:"mixes"`
+	Rescues        int      `json:"rescues"`
+	LongestSilence float64  `json:"longestSilence"`
+	Silence        float64  `json:"silence"`
+	Peak           float64  `json:"peak"`
+	Failed         []string `json:"failed"`
+	At             int64    `json:"at"`
+}
+
+// rehearse has the open console play the set in rehearsal mode, prints what happened, and fails on anything
+// that would be heard at the event: a gap of silence over 2 seconds, clipping, a rescue or a song that failed.
+func rehearse(port int, name string) int {
+	if _, ok := server.Running(port); !ok {
+		tui.Fail("Start vibedj and open the console first: the rehearsal plays there.")
+		return 1
+	}
+	start := time.Now().UnixMilli()
+	if err := localJSON(port, "POST", "/api/command", map[string]any{"t": "autopilot", "action": "rehearse", "set": name}, nil); err != nil {
+		tui.Fail("The rehearsal did not start: %v", err)
+		return 1
+	}
+	var r rehearsal
+	last, quiet, seen := -1, time.Now(), int64(0)
+	for {
+		time.Sleep(time.Second)
+		if err := localJSON(port, "GET", "/api/rehearsal", nil, &r); err != nil || r.Set != name || r.At < start {
+			if time.Since(quiet) > 30*time.Second {
+				tui.Fail("The console stopped reporting. Is it still open?")
+				return 1
+			}
+			continue
+		}
+		if r.At != seen {
+			seen, quiet = r.At, time.Now()
+		} else if time.Since(quiet) > time.Minute {
+			tui.Fail("The console stopped reporting. Is it still open?")
+			return 1
+		}
+		if len(r.Mixes) != last {
+			last = len(r.Mixes)
+			fmt.Fprintf(os.Stderr, "\rRehearsing %s: song %d of %d", name, r.Songs, r.Total)
+		}
+		if !r.Running {
+			fmt.Fprintln(os.Stderr)
+			break
+		}
+	}
+	rows := make([]tui.Row, 0, len(r.Mixes))
+	for _, m := range r.Mixes {
+		rows = append(rows, tui.Row{Name: m.To, Value: m.How})
+	}
+	tui.Table("Mixes", rows, "")
+	peak := -120.0
+	if r.Peak > 0 {
+		peak = 20 * math.Log10(r.Peak)
+	}
+	bad := false
+	check := func(ok bool, good, problem string) {
+		if ok {
+			tui.Done("%s", good)
+		} else {
+			bad = true
+			tui.Fail("%s", problem)
+		}
+	}
+	check(r.Songs >= r.Total, fmt.Sprintf("All %d songs played.", r.Total), fmt.Sprintf("Only %d of %d songs played.", r.Songs, r.Total))
+	check(len(r.Failed) == 0, "No song failed to load.", fmt.Sprintf("%s failed to load: %s", plural(len(r.Failed), "song"), strings.Join(r.Failed, ", ")))
+	check(r.Rescues == 0, "The watchdog never had to step in.", fmt.Sprintf("The watchdog stepped in %d times; see the event log.", r.Rescues))
+	check(r.LongestSilence <= 2, fmt.Sprintf("No silence over 2 seconds (longest %.1f s).", r.LongestSilence), fmt.Sprintf("A silence of %.1f seconds.", r.LongestSilence))
+	check(r.Peak < 0.999, fmt.Sprintf("No clipping (peak %.1f dBFS).", peak), fmt.Sprintf("The output clipped (peak %.1f dBFS).", peak))
+	if bad {
+		return 1
+	}
+	return 0
 }

@@ -1002,6 +1002,30 @@ void crowdOn;
 /* ---------- autopilot ---------- */
 /* Plays a whole set by itself. The decisions are in autopilot.ts; these are its hands on the console. */
 let pilotJob = 0;
+/** A rehearsal's report: what played, how each mix went, and anything that went wrong. */
+interface Rehearsal { set: string; running: boolean; songs: number; total: number; mixes: { to: string; how: string }[]; rescues: number; longestSilence: number; silence: number; peak: number; failed: string[]; at: number }
+let rehearsal: Rehearsal | null = null, lastSong: string | null = null;
+const hows = new Map<string, string>();
+function postRehearsal() { if (rehearsal) { rehearsal.at = Date.now(); postInOrder('/api/rehearsal', rehearsal); } }
+/** Follows a rehearsal from logic(): counts mixes, keeps the loudest moment, and ends once every song has played. */
+function followRehearsal() {
+  const r = rehearsal; if (!r || !r.running) return;
+  r.peak = Math.max(r.peak, AU.outLevel());
+  const st = pilot.status(), id = st.song ? st.song.id : null;
+  if (st.next && st.transition) hows.set(st.next.id, st.transition);
+  r.rescues = dog.rescues; r.longestSilence = dog.longest; r.silence = dog.total; r.failed = st.failed;
+  if (id && id !== lastSong && pilot.played.length <= r.total) {
+    if (lastSong) r.mixes.push({ to: st.song!.rel || st.song!.title, how: hows.get(id) || 'started after the song before' });
+    lastSong = id; r.songs = Math.min(pilot.played.length, r.total); postRehearsal();
+  }
+  if (Date.now() - r.at > 10000) postRehearsal(); // so the waiting command line knows the console is still there
+  if (pilot.played.length > r.total || pilot.state === 'off') {
+    r.running = false; r.songs = Math.min(pilot.played.length, r.total);
+    pilot.stop(); pilot.rehearse = false; void setOn(S.a, false); void setOn(S.b, false); postRehearsal();
+    bus.toast({ id: 'pilot', kind: r.rescues || r.failed.length || r.longestSilence > 2 ? 'warn' : 'ok', title: 'Rehearsal of ' + r.set + ' done', text: r.mixes.length + ' mixes, ' + r.rescues + ' rescues, longest silence ' + r.longestSilence.toFixed(1) + ' s, peak ' + (20 * Math.log10(Math.max(r.peak, 1e-6))).toFixed(1) + ' dBFS.', ms: 0 });
+  }
+}
+
 const hands: Hands = {
   now: clock,
   minutes: () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60; },
@@ -1018,6 +1042,7 @@ const hands: Hands = {
   run: (t) => { pilotJob = bus.start({ who: 'Autopilot', text: t.reason, stage: 'ready' }); void arm(t.plan, pilotJob, true); },
   moving: () => !!plan,
   say,
+  seek: (d, beat) => { const k = S[d]; seek(k, Math.max(0, k.song.first + beat * 60 / k.song.bpm)); },
 };
 const pilot = new Autopilot(hands);
 function showPilot() {
@@ -1058,6 +1083,7 @@ async function getSet(name: string): Promise<PlaySet> {
 /** What the button, the keyboard and agents ask autopilot to do. */
 async function pilotDo(action: string, name?: string, section?: string, played: string[] = []): Promise<{ ok: boolean; msg: string }> {
   switch (action) {
+    case 'rehearse':
     case 'start': {
       const n = name || $<HTMLSelectElement>('apset').value;
       if (!n) return { ok: false, msg: 'There are no sets yet. Make one in ' + 'the sets folder; run vibedj set to see where.' };
@@ -1066,7 +1092,14 @@ async function pilotDo(action: string, name?: string, section?: string, played: 
       await awake();
       const at = section ? Math.max(0, set.sections.findIndex((x) => x.id === section)) : 0;
       if (S.auto) endAuto('stopped', 'Autopilot took over.'); if (plan) stopPlan();
-      pilot.start(set, at, played); pilotFile = n; dog.reset(); void loadBackup(set); void onBattery();
+      pilot.rehearse = action === 'rehearse'; rehearsal = null;
+      if (pilot.rehearse) {
+        // Every section follows the one before, so one run hears every transition of the set.
+        set = { ...set, sections: set.sections.map((x) => ({ ...x, start: 'after' as const })) };
+        rehearsal = { set: n, running: true, songs: 0, total: new Set(set.sections.flatMap((x) => x.songs.map((y) => y.id))).size, mixes: [], rescues: 0, longestSilence: 0, silence: 0, peak: 0, failed: [], at: Date.now() };
+        lastSong = null; hows.clear(); postRehearsal();
+      }
+      pilot.start(set, at, played); pilotFile = pilot.rehearse ? '' : n; dog.reset(); void loadBackup(set); void onBattery();
       bus.toast({ id: 'pilot', kind: 'ok', title: 'Autopilot is playing ' + (set.name || n), text: 'Touch any control to take it back. Esc takes over, and the music keeps playing.' });
       return { ok: true, msg: AU.ctx && AU.ctx.state !== 'running' ? 'Started, but the browser is holding the sound back: click the console once.' : 'Autopilot is playing ' + (set.name || n) + '.' };
     }
@@ -1195,6 +1228,14 @@ if (LOCAL) {
   })();
 }
 
+/** Posts reports one after another, so the last one sent is the last one the server keeps. */
+const chains = new Map<string, Promise<unknown>>();
+function postInOrder(path: string, body: unknown) {
+  if (!LOCAL) return;
+  const copy = JSON.parse(JSON.stringify(body)) as unknown;
+  chains.set(path, (chains.get(path) || Promise.resolve()).then(() => api(path, copy)).catch(() => {}));
+}
+
 /* ---------- the host's phone remote ---------- */
 /** Shows the remote's QR code. The key is in the address's fragment; this is the only place it is shown. */
 async function showRemote(revoke = false) {
@@ -1222,7 +1263,7 @@ let checking = false;
 async function preflight(name: string): Promise<Check | null> {
   if (checking) return null; checking = true;
   const r: Check = { set: name, total: 0, done: 0, running: true, problems: [], unsure: [], cached: 0, at: Date.now() };
-  const tell = () => { r.at = Date.now(); if (LOCAL) api('/api/preflight', r).catch(() => {}); bus.toast({ id: 'check', kind: r.running ? 'busy' : r.problems.length ? 'error' : r.unsure.length ? 'warn' : 'ok', title: r.running ? 'Checking ' + name + ': ' + r.done + ' of ' + r.total : r.problems.length ? name + ': ' + r.problems.length + ' songs will not play' : name + ': every song plays', text: r.running ? 'The music keeps playing.' : [...r.problems.slice(0, 3).map((p) => p.song + ': ' + p.msg), r.unsure.length ? 'Check the BPM of: ' + r.unsure.slice(0, 3).join(', ') + (r.unsure.length > 3 ? ' and ' + (r.unsure.length - 3) + ' more' : '') : ''].filter(Boolean).join('. '), ms: r.running ? 0 : 20000 }); };
+  const tell = () => { r.at = Date.now(); postInOrder('/api/preflight', r); bus.toast({ id: 'check', kind: r.running ? 'busy' : r.problems.length ? 'error' : r.unsure.length ? 'warn' : 'ok', title: r.running ? 'Checking ' + name + ': ' + r.done + ' of ' + r.total : r.problems.length ? name + ': ' + r.problems.length + ' songs will not play' : name + ': every song plays', text: r.running ? 'The music keeps playing.' : [...r.problems.slice(0, 3).map((p) => p.song + ': ' + p.msg), r.unsure.length ? 'Check the BPM of: ' + r.unsure.slice(0, 3).join(', ') + (r.unsure.length > 3 ? ' and ' + (r.unsure.length - 3) + ' more' : '') : ''].filter(Boolean).join('. '), ms: r.running ? 0 : 20000 }); };
   try {
     let set: PlaySet; try { set = await getSet(name); } catch (e) { r.problems.push({ song: name, msg: (e as Error).message }); return r; }
     const all = [...set.sections.flatMap((s) => s.songs), ...set.backup].filter((x, i, a) => a.findIndex((y) => y.id === x.id) === i);
@@ -1330,7 +1371,7 @@ function logic() {
     AU.apply(S); moving = true;
   }
   if (plan && plan.run) { runPlan(plan); moving = true; }
-  pilot.step(); saveProgress(now); if (now - lastPublish > 500 && pilot.state !== 'off' && document.visibilityState === 'visible') { lastPublish = now; publishPilot(); } if (now - lastDog >= 100) { lastDog = now; dog.step(); } if (AU.ctx) watchOutput();
+  pilot.step(); saveProgress(now); if (now - lastPublish > 500 && pilot.state !== 'off' && document.visibilityState === 'visible') { lastPublish = now; publishPilot(); } if (now - lastDog >= 100) { lastDog = now; dog.step(); followRehearsal(); } if (AU.ctx) watchOutput();
 }
 try {
   // Timers in a worker keep running in a hidden tab, where the page's own timers slow down to once a second or less.
