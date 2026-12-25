@@ -31,6 +31,9 @@ export interface Theme {
   visuals?: VisualName[];
 }
 
+/** DevFest stages show the Sri Lankan scenes between the usual ones. */
+const DEVFEST_VISUALS: VisualName[] = ['lasers', 'lanterns', 'tunnel', 'landmarks', 'core', 'perahera', 'city', 'symbols'];
+
 const GOOGLE = { blue: '#4285F4', red: '#EA4335', yellow: '#FBBC04', green: '#34A853' };
 
 export const THEMES: Record<string, Theme> = {
@@ -47,6 +50,7 @@ export const THEMES: Record<string, Theme> = {
     palette: [GOOGLE.blue, GOOGLE.red, GOOGLE.yellow, GOOGLE.green],
     tiles: ['Gemini', 'Android', 'Firebase', 'Flutter', 'Cloud', 'Web'],
     event: { title: 'DevFest', subtitle: 'Find a seat, the show starts soon', countdown: 'Opening keynote in', done: 'Welcome to DevFest' },
+    visuals: DEVFEST_VISUALS,
   },
   'devfest-light': {
     id: 'devfest-light', name: 'DevFest light', mode: 'light', bg: '#ffffff', ink: '#202124', dim: '#5f6368', panel: '#f1f3f4', room: '#e8eaed',
@@ -55,6 +59,7 @@ export const THEMES: Record<string, Theme> = {
     palette: [GOOGLE.blue, GOOGLE.red, GOOGLE.yellow, GOOGLE.green],
     tiles: ['Gemini', 'Android', 'Firebase', 'Flutter', 'Cloud', 'Web'],
     event: { title: 'DevFest', subtitle: 'Find a seat, the show starts soon', countdown: 'Opening keynote in', done: 'Welcome to DevFest' },
+    visuals: DEVFEST_VISUALS,
   },
   // Colours from the flag: gold, saffron, maroon (made brighter to glow on a dark screen) and green.
   lanka: {

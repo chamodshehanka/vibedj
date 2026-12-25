@@ -18,7 +18,7 @@ VibeDJ uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. Before
 - While autopilot plays, crowd votes steer it: Hype and Chill lean the next picks, Drop asks for a drop, and Next song skips with a cooldown. A set can open a vote by itself every few songs.
 - An optional AI director reorders the next few songs between songs, within a budget for the evening (`directorBudget`, `directorPrice`). It can only choose songs of the set.
 - MCP tools for autopilot: `get_set`, `autopilot`, `queue_song` and `set_section`.
-- Three Sri Lankan stage visuals: Vesak lanterns, landmarks along a road under the Nine Arch Bridge, and a perahera of elephants. A theme's `visuals` chooses what auto mode shows. A new built-in theme, `lanka`, uses them.
+- Three Sri Lankan stage visuals: Vesak lanterns, landmarks along a road under the Nine Arch Bridge, and a perahera of elephants. A theme's `visuals` chooses what auto mode shows. A new built-in theme, `lanka`, uses them, and the `devfest` and `devfest-light` themes show them between the usual scenes.
 - The stage screen's keys: `1` to `8` pick a visual and `9` turns them off. Off used to be `6`.
 - The panel shows autopilot at a glance: the song and its time left, the next song and when the mix starts, the queue to drag, lock and skip, and problems. The terminal screen shows it too, with `a` for autopilot and `n` for the next song.
 - While autopilot runs, the laptop is kept awake, battery power is pointed out, and progress is saved: after a reload or a crash, one click carries on with the same song and history.
