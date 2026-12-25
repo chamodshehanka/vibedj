@@ -254,6 +254,15 @@ vibedj set check Party     # mistakes, songs too far apart in tempo to beat matc
 
 Mistakes name the section and the song, such as `section "dancing", song "x.mp3": not found in the music folder`. When the console is open, `set check` also has it read, decode and analyse every song, one at a time while the music plays, and lists songs that won't play or whose beat is hard to hear. What it learns is saved, so the songs load at once later and a second check is quick. The **Check set** button in the console's footer does the same. Then choose the set in the console's footer and press **Autopilot**. An agent can do the same with a console command (`{"t":"autopilot","action":"start","set":"Party"}`; also `pause`, `resume`, `next`, `section`, `stop` and `status`).
 
+### The host's phone remote
+
+Start VibeDJ with `--remote` and press **Remote** in the console's footer. The event's host scans the QR code and gets big buttons: **Pause for a speech** (the music fades out, and the watchdog knows the silence is planned), **Bring the music back**, **Next song**, a button for each part of the set (such as `first-dance`), and the volume. Banners say when the phone can't reach the laptop.
+
+- Only phones that scan this QR code can use it. Its key is 32 random bytes made each time VibeDJ starts. It travels in the part of the address after `#`, which browsers never send to a server, and the page then moves it out of the address bar. The audience's vote page and its QR code can't reach any of the remote's controls.
+- **Make a new code** in the same dialog revokes the old one at once, for example if a guest photographed it.
+- It works on the same Wi-Fi (it shares the vote page's port, 4243, and needs the same firewall permission). With `--crowd-cloud` it also works through your voting service, from any network; the service only ever sees a hash of the key.
+- Each press is carried out once, even if a weak signal makes the phone send it again, and every press is written to the event log.
+
 ### Safe to leave alone
 
 - **Silence watchdog.** If the room is silent for 3 seconds while autopilot should be playing, it starts the next song. If that doesn't work, it plays the set's `backup` song, which is decoded at the start and plays outside the decks. Once the decks play again, the backup fades out. A **pause for a speech** (from the phone remote, or the `speech` command) fades the music out and is never mistaken for a failure; `resume` brings it back.

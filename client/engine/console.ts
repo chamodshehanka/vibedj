@@ -17,6 +17,7 @@ import type {
 import { Autopilot, type Hands, type PlaySet } from './autopilot';
 import { Watchdog, QUIET } from './watchdog';
 import { asset } from '../lib/site';
+import qrcode from 'qrcode-generator';
 import { ANALYZER } from './threads.gen';
 
 declare global {
@@ -898,6 +899,7 @@ type AgentCmd =
   | { t: 'go' | 'stop' | 'automix'; cid: number }
   | { t: 'autopilot'; cid: number; action: string; set?: string; section?: string }
   | { t: 'preflight'; cid: number; set: string }
+  | { t: 'master'; cid: number; value: number }
   | { t: 'say'; cid: number; text: string }
   | { t: 'crowd'; cid?: undefined; poll: CrowdPoll | null; reactions?: number[]; final?: boolean; url?: string };
 if (LOCAL) {
@@ -929,6 +931,11 @@ if (LOCAL) {
     if (c.t === 'automix') { void autoMix(); ack(true, 'Auto mix started.'); }
     if (c.t === 'preflight') { if (checking) return ack(false, 'A check is already running.'); ack(true, 'Checking every song of ' + c.set + '.'); void preflight(c.set); }
     if (c.t === 'autopilot') { const r = await pilotDo(c.action, c.set, c.section); ack(r.ok, r.msg); }
+    if (c.t === 'master') {
+      // From the phone remote. It sets a level rather than nudging it, so a repeat does no harm.
+      const v = Number(c.value); if (!Number.isFinite(v)) return ack(false, 'Give a volume from 0 to 1.');
+      S.master = Math.max(0, Math.min(1, v)); AU.apply(S); ack(true, 'Master volume ' + pct(S.master) + '.');
+    }
   };
   // The server can stop while a song plays. Say so, and connect again when it is back.
   const listen = () => {
@@ -940,7 +947,7 @@ if (LOCAL) {
     };
   };
   listen();
-  setInterval(() => { if (document.visibilityState !== 'hidden' || S.a.on || S.b.on) api('/api/state', { ...facts(), autopilot: pilot.state === 'off' ? null : pilot.status() }).catch(() => {}); }, 1500);
+  setInterval(() => { if (document.visibilityState !== 'hidden' || S.a.on || S.b.on) api('/api/state', { ...facts(), autopilot: pilot.state === 'off' ? null : { ...pilot.status(), speech: !!speech }, master: S.master }).catch(() => {}); }, 1500);
 }
 
 /* ---------- crowd voting (vibedj --crowd) ---------- */
@@ -1186,6 +1193,25 @@ if (LOCAL) {
     const mins = Math.round((Date.now() - p.at) / 60000), cp = p;
     bus.toast({ id: 'carry', kind: 'info', ms: 0, title: 'Carry on with ' + p.file + '?', text: 'Autopilot was playing it ' + (mins < 1 ? 'just now' : mins + (mins === 1 ? ' minute' : ' minutes') + ' ago') + '. One click starts the same song where it was, with the same history.', action: { label: 'Carry on', run: () => void carryOn(cp) } });
   })();
+}
+
+/* ---------- the host's phone remote ---------- */
+/** Shows the remote's QR code. The key is in the address's fragment; this is the only place it is shown. */
+async function showRemote(revoke = false) {
+  const r = await api<{ enabled: boolean; urls?: string[] }>(revoke ? '/api/remote-link/revoke' : '/api/remote-link', {}).catch(() => null);
+  if (!r || !r.enabled || !r.urls || !r.urls.length) { say('The remote is off. Start VibeDJ with --remote.'); return; }
+  const url = r.urls[0], q = qrcode(0, 'M'); q.addData(url); q.make();
+  $('remqr').innerHTML = q.createSvgTag({ cellSize: 6, margin: 3, scalable: true });
+  $('remurl').textContent = url.replace(/#.*/, '') + (r.urls.length > 1 ? ' (other addresses: ' + r.urls.slice(1).map((u) => u.replace(/#.*/, '')).join(', ') + ')' : '');
+  const d = $<HTMLDialogElement>('remdlg'); if (!d.open) d.showModal();
+  if (revoke) bus.toast({ id: 'remote', kind: 'ok', title: 'New remote code', text: 'Phones with the old one no longer work.' });
+}
+if (LOCAL) {
+  void api<{ enabled: boolean }>('/api/remote-link', {}).then((r) => {
+    if (!r.enabled) return;
+    $('remote').hidden = false; $('remote').onclick = () => void showRemote();
+    $('remnew').onclick = () => void showRemote(true); $('remshut').onclick = () => $<HTMLDialogElement>('remdlg').close();
+  }).catch(() => {});
 }
 
 /* ---------- preflight: prove every song of a set will play ---------- */

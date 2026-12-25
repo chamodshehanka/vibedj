@@ -1,0 +1,9 @@
+.remote .now{background:var(--panel);border-radius:16px;padding:16px;display:grid;gap:6px}.remote .now p{margin:0}
+.remote .song{font-size:24px;font-weight:700;line-height:1.2;overflow-wrap:anywhere}
+.remote .big{min-height:84px;border-radius:18px;border:2px solid var(--dim);background:var(--panel);color:var(--ink);font:inherit;font-size:24px;font-weight:700;cursor:pointer}
+.remote .big.stop{background:#b3261e;border-color:#b3261e;color:#fff}.remote .big.go{background:#1f9d4c;border-color:#1f9d4c;color:#fff}
+.remote button:disabled{opacity:.45;cursor:default}
+.remote .parts{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.remote .parts button{min-height:60px;border-radius:14px;border:2px solid var(--dim);background:none;color:var(--ink);font:inherit;font-weight:700;cursor:pointer;overflow-wrap:anywhere}
+.remote .vol{display:grid;gap:8px}.remote .vol input{width:100%;height:44px;accent-color:var(--ink)}
+.remote .lost{margin:0;padding:12px 14px;border-radius:12px;background:#b3261e;color:#fff;font-weight:600}

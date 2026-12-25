@@ -23,6 +23,7 @@ import (
 	"github.com/chamodshehanka/vibedj/internal/crowd"
 	"github.com/chamodshehanka/vibedj/internal/crowdweb"
 	"github.com/chamodshehanka/vibedj/internal/library"
+	"github.com/chamodshehanka/vibedj/internal/remote"
 	"github.com/chamodshehanka/vibedj/internal/set"
 	"github.com/chamodshehanka/vibedj/internal/theme"
 )
@@ -44,6 +45,9 @@ type Server struct {
 	// Crowd is set when phone voting is on. CrowdURLs are the addresses phones can use.
 	Crowd     crowd.Host
 	CrowdURLs []string
+	// Remote is the host's phone remote, when it is on. RemoteURLs are its addresses, without the key.
+	Remote     *remote.Key
+	RemoteURLs []string
 
 	// KeepAwake, when set, keeps the computer awake while autopilot plays.
 	KeepAwake *Awake
@@ -234,6 +238,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, 200, map[string]bool{"ok": s.Note(b.Kind, b.Text) == nil})
+	case p == "/api/remote-link" || p == "/api/remote-link/revoke":
+		s.remoteLink(w, r)
 	case p == "/api/preflight":
 		if r.Method == http.MethodPost {
 			var raw json.RawMessage

@@ -57,6 +57,8 @@ export interface Status {
   left: number;
   failed: string[];
   note: string;
+  /** The set's sections, for the remote's buttons. */
+  sections: { id: string; start: SetPart['start'] }[];
 }
 
 const other = (d: DeckId): DeckId => (d === 'a' ? 'b' : 'a');
@@ -200,7 +202,7 @@ export class Autopilot {
       next: n ? n.song : null, nextSection: n && s ? s.sections[n.part].id : null, reason: this.reason,
       mixIn: n && n.mixAt !== undefined && c ? Math.max(0, n.mixAt - c.beat) : null, transition: n && n.t ? n.t.reason : null,
       played: this.played.length, left: s ? s.sections.slice(this.part).reduce((m, x) => m + x.songs.filter((y) => !this.played.includes(y.id)).length, 0) : 0,
-      failed: [...this.failed], note: this.note,
+      failed: [...this.failed], note: this.note, sections: s ? s.sections.map((x) => ({ id: x.id, start: x.start })) : [],
     };
   }
 

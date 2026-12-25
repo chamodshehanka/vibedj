@@ -11,6 +11,7 @@ VibeDJ uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. Before
 - A silence watchdog starts the next song, then the set's backup music, if the room goes quiet for 3 seconds. A pause for a speech fades the music out and back in. Rescues and speeches go to a log file for each day.
 - Songs are measured for loudness and their trim is set when they load, so songs sound about equally loud. Turn it off with **Match loudness**. Songs analysed before are measured again the next time they load.
 - `vibedj set check` and the console's **Check set** button read, decode and analyse every song of a set before the event, and list songs that won't play.
+- `--remote` gives the event's host a phone remote with big buttons: pause for a speech, bring the music back, next song, start a part of the set, and volume. It works on Wi-Fi and through the cloud voting service, needs its own QR code from the console, and can be revoked at once.
 - The panel shows autopilot at a glance: the song and its time left, the next song and when the mix starts, the queue to drag, lock and skip, and problems. The terminal screen shows it too, with `a` for autopilot and `n` for the next song.
 - While autopilot runs, the laptop is kept awake, battery power is pointed out, and progress is saved: after a reload or a crash, one click carries on with the same song and history.
 

@@ -71,3 +71,4 @@ body{position:relative;grid-template-columns:minmax(0,1fr) auto}header,footer{gr
 #drops{position:absolute;inset:0;z-index:3;display:none;grid-template-columns:1fr 1fr;pointer-events:none}#drops p{margin:10px;border-radius:14px;border:2px dashed color-mix(in srgb,var(--ink) 40%,transparent);display:grid;place-items:center;font-size:24px;font-weight:700;background:color-mix(in srgb,var(--bg) 70%,transparent);color:var(--dim)}
 [data-drop=a] #drops,[data-drop=b] #drops{display:grid}[data-drop=a] #drops p:first-child{border-color:var(--a);color:var(--ink);background:color-mix(in srgb,var(--a) 30%,var(--bg))}[data-drop=b] #drops p:last-child{border-color:var(--b);color:var(--ink);background:color-mix(in srgb,var(--b) 30%,var(--bg))}
 .row{transition:background .15s}.row:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}
+#remqr{width:min(320px,70vw);margin:8px auto;background:#fff;border-radius:8px}#remqr svg{display:block;width:100%;height:auto}

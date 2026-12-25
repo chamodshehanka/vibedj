@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/chamodshehanka/vibedj/internal/crowd"
+	"github.com/chamodshehanka/vibedj/internal/remote"
 )
 
 // Client is the laptop's side. It implements crowd.Host.
@@ -23,6 +24,10 @@ type Client struct {
 	Emit      func(crowd.Event)
 	// Look gives the current theme and logo.
 	Look func() Look
+	// Remote, when set, gives the host's remote to send with each pull, or nil while it is off.
+	// OnRemote gets each button press that came through the service.
+	Remote   func() *RemoteOut
+	OnRemote func(remote.Action)
 
 	http     *http.Client
 	mu       sync.Mutex
@@ -50,7 +55,7 @@ func (c *Client) Connect(ctx context.Context) error {
 	defer cancel()
 	var p Pull
 	for try := 0; ; try++ {
-		if err = c.post(first, "/api/host/pull", struct{}{}, &p); err == nil {
+		if err = c.post(first, "/api/host/pull", c.pullIn(), &p); err == nil {
 			break
 		}
 		var se *statusError
@@ -77,7 +82,7 @@ func (c *Client) loop(ctx context.Context) {
 		case <-time.After(time.Second):
 		}
 		var p Pull
-		if err := c.post(ctx, "/api/host/pull", struct{}{}, &p); err != nil {
+		if err := c.post(ctx, "/api/host/pull", c.pullIn(), &p); err != nil {
 			if !down && ctx.Err() == nil {
 				log.Printf("Lost the voting service (%v). Trying again every second.", err)
 			}
@@ -90,7 +95,21 @@ func (c *Client) loop(ctx context.Context) {
 		}
 		c.pushLook(ctx, p.Instance)
 		c.take(p)
+		if c.OnRemote != nil {
+			for _, a := range p.Remote {
+				if a.Check() == nil {
+					go c.OnRemote(a)
+				}
+			}
+		}
 	}
+}
+
+func (c *Client) pullIn() PullIn {
+	if c.Remote == nil {
+		return PullIn{}
+	}
+	return PullIn{Remote: c.Remote()}
 }
 
 // take tells the console what changed since the last pull.

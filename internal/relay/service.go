@@ -21,6 +21,7 @@ import (
 
 	"github.com/chamodshehanka/vibedj/internal/crowd"
 	"github.com/chamodshehanka/vibedj/internal/crowdweb"
+	"github.com/chamodshehanka/vibedj/internal/remote"
 )
 
 const (
@@ -42,6 +43,20 @@ type Pull struct {
 	Instance  string      `json:"instance"`
 	Poll      crowd.State `json:"poll"`
 	Reactions []int       `json:"reactions"`
+	// Remote holds the host's button presses since the last pull.
+	Remote []remote.Action `json:"remote,omitempty"`
+}
+
+// PullIn is what the laptop sends with each pull.
+type PullIn struct {
+	// Remote is set while the host's remote is on.
+	Remote *RemoteOut `json:"remote,omitempty"`
+}
+
+// RemoteOut lets the service check the remote's key, by its hash only, and show the laptop's status.
+type RemoteOut struct {
+	Hash   string          `json:"hash"`
+	Status json.RawMessage `json:"status,omitempty"`
 }
 
 // Service is the HTTP handler the cloud runs.
@@ -54,6 +69,13 @@ type Service struct {
 	mu        sync.Mutex
 	look      Look
 	reactions []int
+
+	remoteOn     bool
+	remoteHash   [32]byte
+	remoteStatus json.RawMessage
+	remoteAt     time.Time
+	remoteQueue  []remote.Action
+	remoteH      *remote.Handler
 }
 
 // NewService needs a long random key, shared only with the DJ's laptop.
@@ -67,6 +89,7 @@ func NewService(key string) (*Service, error) {
 	s.hub = crowd.New(s.collect)
 	s.hub.PerIP = crowd.PerIPShared
 	s.phones = &crowdweb.Handler{Hub: s.hub, Theme: s.themeJS, Logo: s.logo, IP: clientIP}
+	s.remoteH = &remote.Handler{Allow: s.remoteAllow, Do: s.remoteDo, Status: s.remoteState}
 	return s, nil
 }
 
@@ -83,6 +106,10 @@ func (s *Service) collect(e crowd.Event) {
 }
 
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if remote.Routes(r.URL.Path) {
+		s.remoteH.ServeHTTP(w, r)
+		return
+	}
 	if !strings.HasPrefix(r.URL.Path, "/api/host/") {
 		s.phones.ServeHTTP(w, r)
 		return
@@ -98,11 +125,26 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.URL.Path {
 	case "/api/host/pull":
+		var in PullIn
+		if raw, _ := io.ReadAll(io.LimitReader(r.Body, 64<<10+1)); len(raw) > 0 && (len(raw) > 64<<10 || json.Unmarshal(raw, &in) != nil) {
+			reply(w, 400, map[string]string{"error": "bad request"})
+			return
+		}
 		s.mu.Lock()
 		re := s.reactions
 		s.reactions = make([]int, len(crowd.Emojis))
+		s.remoteOn = false
+		if in.Remote != nil {
+			if h, err := hex.DecodeString(in.Remote.Hash); err == nil && len(h) == 32 {
+				s.remoteOn = true
+				copy(s.remoteHash[:], h)
+				s.remoteStatus, s.remoteAt = in.Remote.Status, time.Now()
+			}
+		}
+		acts := s.remoteQueue
+		s.remoteQueue = nil
 		s.mu.Unlock()
-		reply(w, 200, Pull{Instance: s.instance, Poll: s.hub.State(""), Reactions: re})
+		reply(w, 200, Pull{Instance: s.instance, Poll: s.hub.State(""), Reactions: re, Remote: acts})
 	case "/api/host/poll":
 		var b struct {
 			Labels  []string `json:"labels"`
@@ -136,6 +178,40 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		reply(w, 404, map[string]string{"error": "not found"})
 	}
+}
+
+func (s *Service) remoteAllow(key string) bool {
+	s.mu.Lock()
+	on, h := s.remoteOn, s.remoteHash
+	s.mu.Unlock()
+	return on && remote.MatchHash(key, h)
+}
+
+// remoteDo keeps a button press until the laptop's next pull. The laptop ignores repeats.
+func (s *Service) remoteDo(a remote.Action) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.remoteQueue) >= 20 {
+		return "", errors.New("the laptop has not collected the last presses; it may be offline")
+	}
+	s.remoteQueue = append(s.remoteQueue, a)
+	return "Sent to the laptop.", nil
+}
+
+func (s *Service) remoteState() (json.RawMessage, error) {
+	s.mu.Lock()
+	raw, at := s.remoteStatus, s.remoteAt
+	s.mu.Unlock()
+	var v map[string]any
+	if at.IsZero() {
+		return nil, errors.New("The laptop has not reported yet.") //nolint:staticcheck // shown to people
+	}
+	if json.Unmarshal(raw, &v) != nil || v == nil {
+		return nil, errors.New("The console is not open on the laptop.") //nolint:staticcheck // shown to people
+	}
+	age, _ := v["age"].(float64)
+	v["age"] = age + time.Since(at).Seconds()
+	return json.Marshal(v)
 }
 
 func (s *Service) themeJS(w http.ResponseWriter, _ *http.Request) {
