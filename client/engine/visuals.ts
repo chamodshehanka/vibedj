@@ -6,10 +6,10 @@
 // matters for people with photosensitive epilepsy.
 import * as T from 'three';
 import type { Theme } from './themes';
+import { DEFAULT_AUTO, VISUALS, type VisualChoice, type VisualName } from './visual-names';
+import { landmarks, lanterns, perahera, type LankaScene } from './lanka';
 
-export type VisualName = 'lasers' | 'tunnel' | 'core' | 'city' | 'symbols';
-export const VISUALS: readonly VisualName[] = ['lasers', 'tunnel', 'core', 'city', 'symbols'];
-export type VisualChoice = VisualName | 'auto' | 'off';
+export { VISUALS, type VisualChoice, type VisualName } from './visual-names';
 
 export interface Pulse {
   /** Seconds since the last frame. */
@@ -56,8 +56,11 @@ export class Visuals {
   private dust!: T.Points;
   private dustMat!: T.ShaderMaterial;
   private bars!: T.InstancedMesh;
-  /** Scenes this theme can show: "symbols" needs images from the theme. */
+  /** Scenes auto mode goes through: the theme's choice, or the usual ones. */
   private scenes: VisualName[];
+  /** Scenes this theme can show at all: "symbols" needs images from the theme. */
+  private can: VisualName[];
+  private lanka: Record<'lanterns' | 'landmarks' | 'perahera', LankaScene>;
   private signs: { s: T.Sprite; ratio: number }[] = [];
   private burst!: T.Points;
   private burstMat!: T.ShaderMaterial;
@@ -71,9 +74,14 @@ export class Visuals {
     this.world.fog = new T.Fog(theme.bg, 30, 120);
     this.colors = theme.palette.map((c) => new T.Color(c));
     this.additive = theme.mode === 'dark'; // light adds up on black; on white it would vanish
-    this.scenes = VISUALS.filter((n) => n !== 'symbols' || !!theme.symbols?.length);
+    this.can = VISUALS.filter((n) => n !== 'symbols' || !!theme.symbols?.length);
+    const auto = (theme.visuals?.length ? theme.visuals : DEFAULT_AUTO).filter((n) => this.can.includes(n));
+    this.scenes = auto.length ? auto : ['lasers'];
     for (const n of VISUALS) { this.groups[n] = new T.Group(); this.world.add(this.groups[n]); }
     this.makeLasers(); this.makeTunnel(); this.makeCore(); this.makeCity(); this.makeSymbols(theme.symbols || []); this.makeDrop(theme);
+    const look = { color: (i: number) => this.color(i), additive: this.additive };
+    this.lanka = { lanterns: lanterns(look), landmarks: landmarks(look), perahera: perahera(look) };
+    for (const [n, s] of Object.entries(this.lanka)) this.groups[n as VisualName].add(s.group);
     this.world.add(this.cam);
   }
 
@@ -201,7 +209,7 @@ export class Visuals {
     const hot = Math.exp(-age * 0.45) * (age < 12 ? 1 : 0), kick = p.kick * calm, amp = p.on ? 0.35 + p.level * 0.65 : 0.15;
     // Auto: a new scene every 16 bars, and on every drop.
     if (this.choice === 'auto') { const n = this.scenes.length; this.scene = this.scenes[(((Math.floor(p.beat / 64) + this.shift) % n) + n) % n]; }
-    else if (this.choice !== 'off') this.scene = this.scenes.includes(this.choice) ? this.choice : 'lasers';
+    else if (this.choice !== 'off') this.scene = this.can.includes(this.choice) ? this.choice : 'lasers';
     const off = this.choice === 'off';
     for (const n of VISUALS) this.groups[n].visible = !off && n === this.scene;
     this.travel += p.dt * calm * (p.on ? 7 + p.level * 9 + p.build * 26 + hot * 30 : 2.5);
@@ -273,6 +281,10 @@ export class Visuals {
     this.bars.instanceMatrix.needsUpdate = true; if (this.bars.instanceColor) this.bars.instanceColor.needsUpdate = true;
     this.groups.city.rotation.z = Math.sin(t * 0.2) * 0.02;
   }
+
+  private lanterns(p: Pulse, t: number, kick: number, amp: number, hot: number) { this.lanka.lanterns.frame({ p, t, kick, amp, hot, travel: this.travel, h: this.h }); }
+  private landmarks(p: Pulse, t: number, kick: number, amp: number, hot: number) { this.lanka.landmarks.frame({ p, t, kick, amp, hot, travel: this.travel, h: this.h }); }
+  private perahera(p: Pulse, t: number, kick: number, amp: number, hot: number) { this.lanka.perahera.frame({ p, t, kick, amp, hot, travel: this.travel, h: this.h }); }
 
   /** Draws fewer pixels when the laptop cannot keep up, down to half, so the beat never stutters. */
   private adapt(dt: number) {

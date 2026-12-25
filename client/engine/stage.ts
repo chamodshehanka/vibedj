@@ -89,14 +89,14 @@ async function toggleCam() {
 }
 
 /* ---------- keys ---------- */
-let hintText = 'F full screen    1 to 5 visuals    0 auto    6 off    D drop    [ ] sync    C crowd camera    H hide this', hintAt = performance.now(), hideHint = false;
+let hintText = 'F full screen    1 to 8 visuals    0 auto    9 off    D drop    [ ] sync    C crowd camera    H hide this', hintAt = performance.now(), hideHint = false;
 const hint = (t: string) => { hintText = t; hintAt = performance.now(); hideHint = false; };
 addEventListener('keydown', (e) => {
   if (e.code === 'KeyF') { if (document.fullscreenElement) void document.exitFullscreen(); else void document.documentElement.requestFullscreen().catch(() => {}); }
   if (e.code === 'KeyC') void toggleCam();
   if (e.code === 'KeyH') hideHint = !hideHint;
-  const n = /^Digit([0-6])$/.exec(e.code);
-  if (n && vis) { vis.choice = n[1] === '0' ? 'auto' : n[1] === '6' ? 'off' : VISUALS[+n[1] - 1]; hint('Visuals: ' + vis.choice); }
+  const n = /^Digit([0-9])$/.exec(e.code);
+  if (n && vis) { vis.choice = n[1] === '0' ? 'auto' : n[1] === '9' ? 'off' : VISUALS[+n[1] - 1]; hint('Visuals: ' + vis.choice); }
   if (e.code === 'KeyD' && vis) vis.drop();
   if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
     nudge = Math.max(-400, Math.min(400, nudge + (e.code === 'BracketRight' ? 10 : -10)));

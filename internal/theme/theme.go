@@ -22,7 +22,7 @@ import (
 )
 
 // Builtin lists the themes the console has without any file.
-var Builtin = map[string]string{"classic": "Classic", "devfest": "DevFest dark", "devfest-light": "DevFest light"}
+var Builtin = map[string]string{"classic": "Classic", "devfest": "DevFest dark", "devfest-light": "DevFest light", "lanka": "Sri Lanka"}
 
 // Choice is what the browser gets: a theme name, the built-in theme it extends, and its overrides.
 type Choice struct {
@@ -188,6 +188,7 @@ var palettes = map[string][]string{
 	"classic":       {"#ff8a33", "#5b9aff", "#46d17c", "#ff5a4a"},
 	"devfest":       {"#4285F4", "#EA4335", "#FBBC04", "#34A853"},
 	"devfest-light": {"#4285F4", "#EA4335", "#FBBC04", "#34A853"},
+	"lanka":         {"#ffbe29", "#ff8a1f", "#e0306a", "#1fb58f"},
 }
 
 var hex = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)

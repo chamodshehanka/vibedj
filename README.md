@@ -140,7 +140,7 @@ If your app can't find `vibedj`, use the full path from `which vibedj` (often `~
 
 If another version of VibeDJ is still running, starting a new one says so and, from 0.5 on, offers to replace it.
 
-**Themes.** Pick one from the Theme menu in the console, or with `vibedj config set theme devfest`. Built in: `classic`, `devfest` (dark, Google colours) and `devfest-light`. List them with `vibedj themes`.
+**Themes.** Pick one from the Theme menu in the console, or with `vibedj config set theme devfest`. Built in: `classic`, `devfest` (dark, Google colours), `devfest-light` and `lanka` (Sri Lanka: gold, saffron, maroon and green, with the Sri Lankan visuals). List them with `vibedj themes`.
 
 Make your own by putting a JSON file in `~/.config/vibedj/themes/`, for example `devfest-colombo.json`. It can extend a built-in theme and change any part, and use your own logo image from the same folder:
 
@@ -154,12 +154,13 @@ Make your own by putting a JSON file in `~/.config/vibedj/themes/`, for example 
 }
 ```
 
-Colours you can set: `bg`, `ink`, `dim`, `panel`, `room`, `deck` (`a` and `b`), `pads` (8) and `palette` (the stage colours). VibeDJ checks every value, so a typo falls back to the base theme.
+Colours you can set: `bg`, `ink`, `dim`, `panel`, `room`, `deck` (`a` and `b`), `pads` (8) and `palette` (the stage colours). `visuals` lists the stage visuals auto mode goes through, in order, for example `["lanterns", "landmarks", "perahera", "lasers"]`. VibeDJ checks every value, so a typo falls back to the base theme.
 
 **Stage screen.** Press **Stage screen** in the console, drag the new window to the projector and press `F` for full screen. It shows the song that is playing, the tempo and beat, visuals on the beat in the theme colours, and the prompt words of AI tracks as tiles that light up bar by bar. It runs in the same browser as the console, with no network and no AI tokens.
 
 - **Visuals** in Three.js fill the screen behind the words: lasers, a neon tunnel, a crystal core and an equaliser city, in the theme colours. They follow the song's beat and bands, build up over the 16 beats before a detected drop, and burst on it. Auto changes scene every 16 bars and on each drop.
-- `1` to `5` pick a visual, `0` is auto, `6` turns them off and `D` fires the drop. From the console, type `visuals lasers` (or `tunnel`, `core`, `city`, `symbols`, `auto`, `off`).
+- Three Sri Lankan visuals, in neon outlines: `lanterns` (rows of Vesak kudu lanterns that swing on the beat, over oil lamps), `landmarks` (Lotus Tower, Sigiriya, a stupa, Galle lighthouse and palms along a road under the Nine Arch Bridge, with a train crossing on the beat) and `perahera` (decorated elephants walking in step, with fire dancers, under an arch of lights; their trunks go up on the drop). Auto shows them when the theme lists them in `visuals`, as `lanka`, `devfest` and `devfest-light` do. Their shapes follow the 3D island of the DevFest Sri Lanka 2026 website.
+- `1` to `8` pick a visual, `0` is auto, `9` turns them off and `D` fires the drop. From the console, type `visuals lasers` (or `tunnel`, `core`, `city`, `symbols`, `lanterns`, `landmarks`, `perahera`, `auto`, `off`).
 - The fifth visual, `symbols`, flies your theme's own images past on the beat: list image files from the themes folder in the theme's `symbols`. VibeDJ ships none.
 - `[` and `]` shift the visuals 10 ms later or earlier, for a projector or speakers that lag. The setting is remembered.
 - The full-screen flash happens only on a drop, at most once every 4 seconds. It is off when the computer asks for reduced motion.
