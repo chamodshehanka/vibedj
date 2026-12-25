@@ -210,12 +210,30 @@ func Plan(ctx context.Context, c config.Config, r Request) (*Result, error) {
 	return &Result{Provider: id, Model: m, Plan: plan}, nil
 }
 
+// Usage is the tokens one call used, as the provider reports them. Free says the call costs nothing per token:
+// a model on this computer, or a subscription.
+type Usage struct {
+	In, Out int
+	Free    bool
+}
+
 // Call sends one prompt to one provider and returns the model's text.
 func Call(ctx context.Context, c config.Config, id config.ProviderID, apiKey, model, system, user string) (string, error) {
+	text, _, err := CallUsage(ctx, c, id, apiKey, model, system, user)
+	return text, err
+}
+
+// CallUsage is Call, and also says how many tokens the call used.
+func CallUsage(ctx context.Context, c config.Config, id config.ProviderID, apiKey, model, system, user string) (string, Usage, error) {
+	var u Usage
 	switch id {
 	case config.ProviderClaude:
 		var out struct {
 			Content []struct{ Type, Text string } `json:"content"`
+			Usage   struct {
+				In  int `json:"input_tokens"`
+				Out int `json:"output_tokens"`
+			} `json:"usage"`
 		}
 		err := post(ctx, AnthropicURL, map[string]string{"x-api-key": apiKey, "anthropic-version": "2023-06-01"},
 			map[string]any{"model": model, "max_tokens": 2000, "system": system, "messages": []map[string]string{{"role": "user", "content": user}}}, &out)
@@ -225,7 +243,8 @@ func Call(ctx context.Context, c config.Config, id config.ProviderID, apiKey, mo
 				b.WriteString(p.Text)
 			}
 		}
-		return b.String(), err
+		u.In, u.Out = out.Usage.In, out.Usage.Out
+		return b.String(), u, err
 	case config.ProviderGemini:
 		var out struct {
 			Candidates []struct {
@@ -233,6 +252,11 @@ func Call(ctx context.Context, c config.Config, id config.ProviderID, apiKey, mo
 					Parts []struct{ Text string } `json:"parts"`
 				} `json:"content"`
 			} `json:"candidates"`
+			Usage struct {
+				In       int `json:"promptTokenCount"`
+				Out      int `json:"candidatesTokenCount"`
+				Thoughts int `json:"thoughtsTokenCount"`
+			} `json:"usageMetadata"`
 		}
 		// A plan is a small job and the DJ is waiting, so ask for little thinking: some models think at length by default.
 		// Thinking counts towards the output limit, so leave room for it.
@@ -257,7 +281,8 @@ func Call(ctx context.Context, c config.Config, id config.ProviderID, apiKey, mo
 				b.WriteString(p.Text)
 			}
 		}
-		return b.String(), err
+		u.In, u.Out = out.Usage.In, out.Usage.Out+out.Usage.Thoughts
+		return b.String(), u, err
 	case config.ProviderOpenAI:
 		base := os.Getenv("OPENAI_BASE_URL")
 		if base == "" {
@@ -272,23 +297,31 @@ func Call(ctx context.Context, c config.Config, id config.ProviderID, apiKey, mo
 			Choices []struct {
 				Message struct{ Content string } `json:"message"`
 			} `json:"choices"`
+			Usage struct {
+				In  int `json:"prompt_tokens"`
+				Out int `json:"completion_tokens"`
+			} `json:"usage"`
 		}
 		err := post(ctx, base+"/chat/completions", map[string]string{"authorization": "Bearer " + apiKey}, body, &out)
+		u.In, u.Out = out.Usage.In, out.Usage.Out
 		if len(out.Choices) > 0 {
-			return out.Choices[0].Message.Content, err
+			return out.Choices[0].Message.Content, u, err
 		}
-		return "", err
+		return "", u, err
 	case config.ProviderOllama:
 		var out struct {
 			Message struct{ Content string } `json:"message"`
+			In      int                      `json:"prompt_eval_count"`
+			Out     int                      `json:"eval_count"`
 		}
 		err := post(ctx, strings.TrimRight(c.OllamaURL, "/")+"/api/chat", nil,
 			map[string]any{"model": model, "stream": false, "format": "json", "messages": []map[string]string{{"role": "system", "content": system}, {"role": "user", "content": user}}}, &out)
-		return out.Message.Content, err
+		return out.Message.Content, Usage{In: out.In, Out: out.Out, Free: true}, err
 	case config.ProviderClaudeCode:
-		return claudeCode(ctx, model, system, user)
+		text, err := claudeCode(ctx, model, system, user)
+		return text, Usage{Free: true}, err
 	}
-	return "", fmt.Errorf("unknown provider %q", id)
+	return "", u, fmt.Errorf("unknown provider %q", id)
 }
 
 // claudeCode runs one headless Claude Code turn with no tools, so it bills the DJ's Claude subscription instead of an API key.

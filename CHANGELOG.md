@@ -16,6 +16,8 @@ VibeDJ uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. Before
 - The fade transition starts the next song as soon as the last one is silent, a beat earlier than before.
 - Sections with `"order": "auto"` pick the best next song by tempo, key, artist and vibe, the same way every time, and say why.
 - While autopilot plays, crowd votes steer it: Hype and Chill lean the next picks, Drop asks for a drop, and Next song skips with a cooldown. A set can open a vote by itself every few songs.
+- An optional AI director reorders the next few songs between songs, within a budget for the evening (`directorBudget`, `directorPrice`). It can only choose songs of the set.
+- MCP tools for autopilot: `get_set`, `autopilot`, `queue_song` and `set_section`.
 - The panel shows autopilot at a glance: the song and its time left, the next song and when the mix starts, the queue to drag, lock and skip, and problems. The terminal screen shows it too, with `a` for autopilot and `n` for the next song.
 - While autopilot runs, the laptop is kept awake, battery power is pointed out, and progress is saved: after a reload or a crash, one click carries on with the same song and history.
 

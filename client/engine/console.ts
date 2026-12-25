@@ -14,7 +14,7 @@ import type {
   SavedAnalysis, Song, State, Step, WaveMap,
 } from './types';
 
-import { Autopilot, type Hands, type PlaySet } from './autopilot';
+import { Autopilot, type Hands, type PlaySet, type SetSong } from './autopilot';
 import { picker } from './picker';
 import { CrowdRules, voteDue } from './crowdpilot';
 import { Watchdog, QUIET } from './watchdog';
@@ -899,7 +899,7 @@ type AgentCmd =
   | { t: 'plan'; cid: number; plan: unknown }
   | { t: 'load'; cid: number; deck: string; id: string }
   | { t: 'go' | 'stop' | 'automix'; cid: number }
-  | { t: 'autopilot'; cid: number; action: string; set?: string; section?: string }
+  | { t: 'autopilot'; cid: number; action: string; set?: string; section?: string; song?: string }
   | { t: 'preflight'; cid: number; set: string }
   | { t: 'master'; cid: number; value: number }
   | { t: 'say'; cid: number; text: string }
@@ -932,7 +932,7 @@ if (LOCAL) {
     if (c.t === 'stop') { stopPlan('Your agent stopped the plan. You have every control.'); ack(true, 'Stopped.'); }
     if (c.t === 'automix') { void autoMix(); ack(true, 'Auto mix started.'); }
     if (c.t === 'preflight') { if (checking) return ack(false, 'A check is already running.'); ack(true, 'Checking every song of ' + c.set + '.'); void preflight(c.set); }
-    if (c.t === 'autopilot') { const r = await pilotDo(c.action, c.set, c.section); ack(r.ok, r.msg); }
+    if (c.t === 'autopilot') { const r = c.action === 'queue' ? queueSong(c.song) : await pilotDo(c.action, c.set, c.section); ack(r.ok, r.msg); }
     if (c.t === 'master') {
       // From the phone remote. It sets a level rather than nudging it, so a repeat does no harm.
       const v = Number(c.value); if (!Number.isFinite(v)) return ack(false, 'Give a volume from 0 to 1.');
@@ -1014,6 +1014,39 @@ function crowdPilot(label: string, count: string) {
   publishPilot();
 }
 let lastVoteAt = 0;
+
+/* The AI director: between songs, an AI model may reorder the next few songs of an "auto" section. It is only a
+   suggestion: ids outside the set are dropped, the DJ's locks stay first, and a late answer is ignored. */
+let directorOn = false, directedFor: string | null = null, directorGone = false;
+if (LOCAL) void api<{ enabled: boolean }>('/api/direct').then((r) => { directorOn = r.enabled; }).catch(() => {});
+async function direct() {
+  const st = pilot.status(), set = pilot.set, song = st.song;
+  if (!directorOn || directorGone || pilot.state !== 'on' || !set || !song || song.id === directedFor) return;
+  directedFor = song.id;
+  const part = set.sections.find((x) => x.id === st.section); if (!part || part.order !== 'auto') return;
+  const facts = (x: SetSong) => ({ id: x.id, title: x.title, artist: x.artist, bpm: x.bpm, key: x.key });
+  const candidates = part.songs.filter((x) => x.id !== song.id && !pilot.played.includes(x.id) && !pilot.failed.has(x.id) && !pilot.skipped.has(x.id)).slice(0, 30).map(facts);
+  if (candidates.length < 2) return;
+  const byId = new Map(set.sections.flatMap((x) => x.songs).map((x) => [x.id, x]));
+  const history = pilot.played.slice(-8).map((id) => byId.get(id)).filter((x): x is SetSong => !!x).map(facts);
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 20000);
+  try {
+    const lean = crowdRules.leaning(pilot.played.length);
+    const r = await api<{ queue: string[]; say: string; spent: number; budget: number }>('/api/direct', { set: set.name, section: part.id, vibe: lean?.vibe ?? part.vibe ?? 'steady', lean: lean?.why, playing: facts(song), history, candidates }, ctl.signal);
+    // Too late: the song has changed, or autopilot was stopped or paused, while the model thought.
+    if (pilot.state !== 'on' || pilot.status().song?.id !== song.id) return;
+    const locked = pilot.front.filter((id) => pilot.locked.has(id));
+    const ids = r.queue.filter((id) => byId.has(id) && !locked.includes(id));
+    if (!ids.length) return;
+    pilot.reorder([...locked, ...ids]);
+    note('info', 'AI director: ' + (r.say || 'reordered the next songs') + ' (spent $' + r.spent.toFixed(2) + ' of $' + r.budget.toFixed(2) + ')');
+    publishPilot();
+  } catch (e) {
+    const m = (e as Error).message || '';
+    if (/budget/i.test(m)) { directorGone = true; note('warn', m); }
+    // Anything else (no network, a slow model): autopilot simply goes on picking by itself.
+  } finally { clearTimeout(timer); }
+}
 /** Opens a vote by itself every so many songs, if the set asks for it. */
 function autoVote() {
   const v = pilot.set?.votes; if (!crowdOn || !v || pilot.state !== 'on' || (crowdPoll && crowdPoll.running)) return;
@@ -1136,9 +1169,17 @@ async function pilotDo(action: string, name?: string, section?: string, played: 
     case 'next': if (pilot.state !== 'on') return { ok: false, msg: 'Autopilot is not on.' }; pilot.skip(); return { ok: true, msg: 'Mixing into the next song soon.' };
     case 'section': return section && pilot.section(section) ? { ok: true, msg: 'Starting ' + section + ' at the next phrase.' } : { ok: false, msg: 'No section with that id in this set.' };
     case 'stop': pilot.stop(); AU.setBackup(null); try { localStorage.removeItem('vibedj.progress'); } catch { /* storage blocked */ } if (LOCAL) api('/api/autopilot/progress', { file: '', at: 0 }).catch(() => {}); return { ok: true, msg: 'Autopilot is off. The music keeps playing.' };
-    case 'status': return { ok: true, msg: JSON.stringify(pilot.status()) };
+    case 'status': return { ok: true, msg: JSON.stringify(pilot.state === 'off' ? { state: 'off', sets: [...$<HTMLSelectElement>('apset').options].map((o) => o.value) } : { ...pilot.status(), queue: pilot.upcoming(8).map((u) => ({ id: u.song.id, title: u.song.title, artist: u.song.artist, bpm: u.song.bpm, section: u.section, locked: u.locked })) }) };
   }
   return { ok: false, msg: 'Use start, pause, resume, next, section, stop or status.' };
+}
+/** From an agent: play a song of the set next. Songs outside the set are refused. */
+function queueSong(id?: string): { ok: boolean; msg: string } {
+  if (pilot.state === 'off' || !pilot.set) return { ok: false, msg: 'Autopilot is not on.' };
+  const x = pilot.set.sections.flatMap((p) => p.songs).find((y) => y.id === id);
+  if (!x) return { ok: false, msg: 'That song is not in the set. Use an id from get_set.' };
+  pilot.move(x.id, pilot.next ? 1 : 0); publishPilot();
+  return { ok: true, msg: x.title + ' plays ' + (pilot.next ? 'after the song that is ready' : 'next') + '.' };
 }
 function pilotButton() {
   if (pilot.state === 'on') return pilotDo('pause');
@@ -1397,7 +1438,7 @@ function logic() {
     AU.apply(S); moving = true;
   }
   if (plan && plan.run) { runPlan(plan); moving = true; }
-  pilot.step(); saveProgress(now); if (now - lastPublish > 500 && pilot.state !== 'off' && document.visibilityState === 'visible') { lastPublish = now; publishPilot(); } if (now - lastDog >= 100) { lastDog = now; dog.step(); followRehearsal(); autoVote(); } if (AU.ctx) watchOutput();
+  pilot.step(); saveProgress(now); if (now - lastPublish > 500 && pilot.state !== 'off' && document.visibilityState === 'visible') { lastPublish = now; publishPilot(); } if (now - lastDog >= 100) { lastDog = now; dog.step(); followRehearsal(); autoVote(); void direct(); } if (AU.ctx) watchOutput();
 }
 try {
   // Timers in a worker keep running in a hidden tab, where the page's own timers slow down to once a second or less.

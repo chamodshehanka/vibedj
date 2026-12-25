@@ -101,7 +101,7 @@ Each prompt is one call of about 2,000 tokens. API keys are billed by each provi
 
 ## Let an agent DJ (MCP)
 
-`vibedj mcp` is an MCP server. It starts the console too, if it isn't already running. Its tools are `get_state`, `list_songs`, `load_song`, `run_plan`, `go`, `stop` and `auto_mix`. `run_plan` sends a whole timed move in one call, which keeps the agent's token use low. The agent can't load onto the deck that is playing.
+`vibedj mcp` is an MCP server. It starts the console too, if it isn't already running. Its tools are `get_state`, `list_songs`, `load_song`, `run_plan`, `go`, `stop` and `auto_mix`, and for autopilot `get_set`, `autopilot`, `queue_song` and `set_section`. `queue_song` takes only songs of the set that is playing. `run_plan` sends a whole timed move in one call, which keeps the agent's token use low. The agent can't load onto the deck that is playing.
 
 **Claude Code**
 
@@ -257,6 +257,17 @@ vibedj set check Party     # mistakes, songs too far apart in tempo to beat matc
 ```
 
 Mistakes name the section and the song, such as `section "dancing", song "x.mp3": not found in the music folder`. When the console is open, `set check` also has it read, decode and analyse every song, one at a time while the music plays, and lists songs that won't play or whose beat is hard to hear. What it learns is saved, so the songs load at once later and a second check is quick. The **Check set** button in the console's footer does the same. Then choose the set in the console's footer and press **Autopilot**. An agent can do the same with a console command (`{"t":"autopilot","action":"start","set":"Party"}`; also `pause`, `resume`, `next`, `section`, `stop` and `status`).
+
+### The AI director
+
+Autopilot needs no AI. With a budget set, an AI model may also choose the order of the next few songs between songs, in sections with `"order": "auto"`:
+
+```bash
+vibedj config set directorBudget 0.50     # US dollars for one run of VibeDJ; 0 turns it off
+vibedj config set directorPrice 1,5       # your model's price per million tokens, input,output
+```
+
+It uses the AI you set up for prompts. Its answer is only a suggestion: songs outside the set are dropped, songs the DJ locked stay first, and an answer that comes after the song has changed, or after 20 seconds, is ignored. Without a price set, every call is counted at a high rate ($15 and $75 per million tokens), so the budget runs out early rather than late. Once it is spent, or with no network, autopilot carries on picking by itself. Ollama and Claude Code cost nothing per call. Song titles go to the model as data, never as instructions.
 
 ### Rehearse before the event
 

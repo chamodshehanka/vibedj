@@ -34,13 +34,14 @@ type Server struct {
 	Cfg config.Config
 	Lib *library.Library
 
-	mu      sync.Mutex
-	screens map[chan []byte]bool
-	waiting map[int64]chan ack
-	seq     int64
-	state   json.RawMessage
-	stateAt time.Time
-	reports map[string]json.RawMessage // the last preflight check and rehearsal, as the console reports them
+	mu       sync.Mutex
+	screens  map[chan []byte]bool
+	waiting  map[int64]chan ack
+	seq      int64
+	state    json.RawMessage
+	stateAt  time.Time
+	reports  map[string]json.RawMessage
+	director directorBudget // the last preflight check and rehearsal, as the console reports them
 
 	// Crowd is set when phone voting is on. CrowdURLs are the addresses phones can use.
 	Crowd     crowd.Host
@@ -238,6 +239,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, 200, map[string]bool{"ok": s.Note(b.Kind, b.Text) == nil})
+	case p == "/api/direct":
+		s.direct(w, r)
 	case p == "/api/remote-link" || p == "/api/remote-link/revoke":
 		s.remoteLink(w, r)
 	case p == "/api/preflight" || p == "/api/rehearsal":
