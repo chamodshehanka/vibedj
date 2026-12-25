@@ -24,6 +24,7 @@ export function Console() {
       <label className="ph" id="aiwrap" hidden>AI <select id="model"></select></label>
       <label className="ph">Headphones <select id="phones"><option value="solo">Solo, no cable</option><option value="splitL">Split: phones on right</option><option value="splitR">Split: phones on left</option></select></label>
       <label className="ph">Theme <select id="theme"></select></label>
+      <label className="ph" title="Set each song's trim from its measured loudness when it loads"><input type="checkbox" id="loudmatch" defaultChecked /> Match loudness</label>
       <button id="stagebtn">Stage screen</button>
       <button id="crowdbtn" hidden>Crowd vote</button>
       <label className="ph" id="apwrap" hidden>Set <select id="apset"></select></label>

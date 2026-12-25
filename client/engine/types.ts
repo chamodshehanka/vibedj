@@ -144,6 +144,8 @@ export interface SavedAnalysis {
   first: number;
   sure?: boolean;
   drops?: number[];
+  /** Integrated loudness in LUFS. Missing in analyses saved before 0.7. */
+  loud?: number;
   map: { rate: number; n: number; lo: string; mi: string; hi: string };
 }
 
@@ -155,6 +157,7 @@ export interface AnalyzeResult {
   beat: Beat;
   map: WaveMap;
   drops: number[];
+  loud?: number;
   error?: string;
   cached?: boolean;
 }

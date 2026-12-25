@@ -4,6 +4,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import * as AU from './audio';
 import { clean, RULES, findDrops, digits } from './brain';
+import { loudness, trimFor } from './analysis';
 import { bus, lasts } from './bus';
 import { THEMES, applyCss, current } from './themes';
 import type { CrowdPoll, StageMsg } from './stage-feed';
@@ -378,7 +379,7 @@ function analyse(L: Float32Array, R: Float32Array | null, sr: number): Promise<A
   if (!worker) { // No workers here: do it on this thread instead.
     let mix = L; if (R) { mix = new Float32Array(L.length); for (let i = 0; i < L.length; i++) mix[i] = (L[i] + R[i]) / 2; }
     const beat = AU.findBeat(mix, sr), map = AU.outline(L, sr);
-    return Promise.resolve({ job: 0, L, R, beat, map, drops: findDrops(map, beat.bpm, beat.first) });
+    return Promise.resolve({ job: 0, L, R, beat, map, drops: findDrops(map, beat.bpm, beat.first), loud: loudness(L, R, sr) });
   }
   const w = worker, job = ++jobs;
   return new Promise((ok) => { waiting.set(job, ok); w.postMessage({ L, R, sr, job }, [L.buffer, ...(R ? [R.buffer] : [])]); });
@@ -390,6 +391,13 @@ function unpackMap(m: SavedAnalysis['map']): WaveMap {
   const lo = unb64(m.lo), mi = unb64(m.mi), hi = unb64(m.hi);
   if (lo.length !== m.n || mi.length !== m.n || hi.length !== m.n) throw Error('bad map');
   return { rate: m.rate, n: m.n, lo, mi, hi };
+}
+/** Sets each song's trim from its measured loudness, so songs from different years sound about as loud. On by default. */
+let matchLoud = true;
+try { matchLoud = localStorage.getItem('vibedj.loud') !== 'off'; } catch { /* storage blocked */ }
+{
+  const box = $<HTMLInputElement>('loudmatch'); box.checked = matchLoud;
+  box.addEventListener('change', () => { matchLoud = box.checked; try { localStorage.setItem('vibedj.loud', matchLoud ? 'on' : 'off'); } catch { /* storage blocked */ } say(matchLoud ? 'Loudness matching on: each song you load gets its trim set.' : 'Loudness matching off. Trim stays where you put it.'); });
 }
 /** Counts loads per deck, so a slow load that finishes after a newer one is dropped. */
 const loading: Record<DeckId, number> = { a: 0, b: 0 };
@@ -412,10 +420,11 @@ async function load(k: Deck, file: AudioFile | undefined, from?: LibrarySong, sa
     const sr = buf.sampleRate, len = buf.length, duration = buf.duration, L = new Float32Array(len); buf.copyFromChannel(L, 0);
     let R: Float32Array<ArrayBuffer> | null = null; if (buf.numberOfChannels > 1) { R = new Float32Array(len); buf.copyFromChannel(R, 1); } buf = null;
     let a: AnalyzeResult | null = null;
-    if (saved) {
+    // Analyses saved before loudness matching are done again once, to measure it.
+    if (saved && saved.loud !== undefined) {
       try {
         const map = unpackMap(saved.map);
-        if (Math.abs(map.n / map.rate - duration) < 1) a = { job: 0, L, R, beat: { bpm: saved.bpm, first: saved.first, sure: saved.sure !== false }, map, drops: saved.drops || [], cached: true };
+        if (Math.abs(map.n / map.rate - duration) < 1) a = { job: 0, L, R, beat: { bpm: saved.bpm, first: saved.first, sure: saved.sure !== false }, map, drops: saved.drops || [], loud: saved.loud, cached: true };
       } catch { a = null; }
     }
     if (!a) { bus.toast({ id: tid, kind: 'busy', title: file.name, text: 'Finding the beat and the drops. You can keep mixing.' }); say('Finding the beat in ' + file.name + '. You can keep mixing.'); a = await analyse(L, R, sr); if (a.error) throw Error(a.error); }
@@ -427,9 +436,11 @@ async function load(k: Deck, file: AudioFile | undefined, from?: LibrarySong, sa
     k.libId = from ? from.id : null; k.prompt = from && from.tags && from.tags.length ? from.tags : undefined;
     if (from && LOCAL) {
       api('/api/meta', { id: from.id, bpm: known, duration }).catch(() => {});
-      if (!a.cached) api('/api/analysis/' + encodeURIComponent(from.id), { bpm: a.beat.bpm, first: a.beat.first, sure: a.beat.sure, drops: a.drops, map: packMap(a.map) }).catch(() => {});
+      if (!a.cached) api('/api/analysis/' + encodeURIComponent(from.id), { bpm: a.beat.bpm, first: a.beat.first, sure: a.beat.sure, drops: a.drops, loud: a.loud, map: packMap(a.map) }).catch(() => {});
     }
-    k.synced = false; setTempo(k, 0); const guess = k.tags[2] === 'drop' ? ' Pad 3 is my best guess at the drop.' : '';
+    k.synced = false; setTempo(k, 0);
+    if (matchLoud && a.loud !== undefined && a.loud > -60) { k.trim = trimFor(a.loud); AU.apply(S); }
+    const guess = k.tags[2] === 'drop' ? ' Pad 3 is my best guess at the drop.' : '';
     say('Deck ' + D + ' is ready at ' + known + ' BPM.' + guess + (a.beat.sure ? '' : ' The beat is hard to hear, so check the BPM.'));
     bus.toast({ id: tid, kind: a.beat.sure ? 'ok' : 'warn', title: 'Deck ' + D + ' is ready', text: k.name + ', ' + known + ' BPM' + (guess ? '. Drop on pad 3.' : '.') + (a.beat.sure ? '' : ' The beat is hard to hear, so check the BPM.') });
     return true;
