@@ -141,3 +141,15 @@ func TestListAndLoad(t *testing.T) {
 		t.Fatal("bad name allowed")
 	}
 }
+
+func TestAutoVotes(t *testing.T) {
+	f, err := Parse([]byte(`{"name":"x","sections":[{"id":"a","songs":["x.mp3"]}],"votes":{"every":3}}`))
+	if err != nil || f.Votes == nil || f.Votes.Every != 3 || f.Votes.Seconds != 45 {
+		t.Fatal(err, f.Votes)
+	}
+	for _, bad := range []string{`{"every":0}`, `{"every":3,"seconds":5}`, `{"every":99}`} {
+		if _, err := Parse([]byte(`{"name":"x","sections":[{"id":"a","songs":["x.mp3"]}],"votes":` + bad + `}`)); err == nil {
+			t.Errorf("%s accepted", bad)
+		}
+	}
+}

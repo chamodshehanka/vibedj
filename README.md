@@ -238,11 +238,15 @@ A set describes the event in sections. Put it in `~/.config/vibedj/sets/<name>.j
 | `from` | A time of day, `"18:30"`. The section takes over at the first mix after that time |
 | `start` | `"manual"` waits for someone to start it. With neither `from` nor `start`, a section follows the one before |
 | `songs` | Files (`"Folder/Artist - Song.mp3"`, or a file name alone when only one song has it), whole folders (`"folder:Dance"`, with the folders inside it) or a search (`"search:remix"`). Everything is inside the music folder; paths outside it are refused |
-| `order` | `"list"` plays them in the order written. `"auto"` is for the song picker, which is coming; until then it also plays them in order |
+| `order` | `"list"` plays them in the order written. `"auto"` picks the best next song each time: a close tempo, a key that goes with it, no artist twice in a row, and faster or slower for the section's `vibe`. It always picks the same way, so a rehearsal plays what the event will play, and the panel says why each song was picked |
 | `vibe` | `calm`, `steady` or `building` |
+| `votes` | `false` to ignore crowd votes in this section |
 | `blendBeats` | How long a blend lasts, 4 to 128 beats. 32 is 8 bars |
 | `mix` | `auto` (the default), `blend`, `fade`, `drop` or `none` |
 | `backup` | A song or folder for emergencies |
+| `votes` (for the whole set) | `{"every": 4, "seconds": 45}` opens a crowd vote by itself after every 4 songs, when phone voting is on |
+
+While autopilot plays, a crowd vote steers it instead of asking the AI: **Hype it up** and **Keep it chill** lean the next two picks faster or calmer, **Drop it!** drops into the next song when it has a drop marked, and **Next song** brings the next mix forward, once a song has played a minute and at most once every 5 minutes. The panel shows what the vote changed.
 
 Check a set before the event:
 

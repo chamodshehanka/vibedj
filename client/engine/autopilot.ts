@@ -17,7 +17,9 @@ export interface SetPart {
   mix?: Mix;
   votes?: boolean;
 }
-export interface PlaySet { name: string; sections: SetPart[]; backup: SetSong[] }
+export interface PlaySet {
+  /** Opens a crowd vote by itself every so many songs. */
+  votes?: { every: number; seconds: number }; name: string; sections: SetPart[]; backup: SetSong[] }
 
 /** A deck as autopilot sees it. Beats count from the song's first downbeat. */
 export interface DeckNow { d: DeckId; on: boolean; song: string | null; beat: number; endBeat: number; facts: DeckFacts }
@@ -95,6 +97,8 @@ export class Autopilot {
   private lastBeat = -1;
   private movedAt = 0;
   private stuckTold = false;
+  /** A lean on the next mix, such as from a crowd vote: building asks for a drop or a build. */
+  lean: () => { vibe: Vibe; drop: boolean } | null = () => null;
   /** A rehearsal jumps to just before each mix, so a whole set's transitions can be heard in minutes. */
   rehearse = false;
   private jumped: string | null = null;
@@ -292,7 +296,8 @@ export class Autopilot {
 
   private transition(now: boolean): Transition {
     const s = this.set!, n = this.next!, c = this.cur!, rules = s.sections[n.part], from = s.sections[c.part];
-    const t = chooseTransition(this.h.deck(c.d).facts, this.h.deck(n.d).facts, { ...rules, mix: from.mix === 'none' && rules.mix !== 'none' ? 'none' : rules.mix });
+    const l = rules.votes === false ? null : this.lean(), mix = from.mix === 'none' && rules.mix !== 'none' ? 'none' : rules.mix;
+    const t = chooseTransition(this.h.deck(c.d).facts, this.h.deck(n.d).facts, { ...rules, vibe: l ? l.vibe : rules.vibe, mix: l?.drop && mix !== 'none' ? 'drop' : mix });
     // Asked to move on now: a song that would play to its end fades out instead.
     return now && t.kind === 'none' && this.h.deck(c.d).on ? chooseTransition(this.h.deck(c.d).facts, this.h.deck(n.d).facts, { mix: 'fade' }) : t;
   }

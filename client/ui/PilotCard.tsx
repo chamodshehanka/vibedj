@@ -17,6 +17,7 @@ export function PilotCard({ v }: { v: PilotView }) {
       <p className="now"><small>{s.section}</small>{s.song ? <b>{name(s.song)}</b> : <b>Loading the first song</b>}{v.left !== null && <span className="sec"> {mmss(v.left)} left</span>}</p>
       <p className="nx">{s.next ? <>Next: <b>{name(s.next)}</b>{s.nextSection && s.nextSection !== s.section ? <small> in {s.nextSection}</small> : null}</> : 'Choosing the next song'}
         {v.mixIn !== null && <span className="sec"> · mix in {mmss(v.mixIn)}</span>}</p>
+      {v.lean && <p className="hint"><b>Leaning:</b> {v.lean}, for the next songs.</p>}
       {s.transition && <p className="hint">{s.transition}{s.reason ? ' Picked: ' + s.reason + '.' : ''}</p>}
       <div className="btns">
         {s.state === 'on' && !v.speech && <button onClick={() => v.act('pause')} title="Shift+Enter">Pause</button>}

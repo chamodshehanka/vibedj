@@ -15,6 +15,8 @@ import type {
 } from './types';
 
 import { Autopilot, type Hands, type PlaySet } from './autopilot';
+import { picker } from './picker';
+import { CrowdRules, voteDue } from './crowdpilot';
 import { Watchdog, QUIET } from './watchdog';
 import { asset } from '../lib/site';
 import qrcode from 'qrcode-generator';
@@ -967,6 +969,7 @@ function crowdEvent(c: Extract<AgentCmd, { t: 'crowd' }>) {
   if (c.final && c.poll) {
     const w = c.poll.winner, total = c.poll.counts.reduce((a, b) => a + b, 0);
     if (w < 0) { bus.toast({ id: 'vote', kind: 'info', title: 'Nobody voted' }); say('Nobody voted. Try again, or keep mixing.'); return; }
+    if (pilot.state !== 'off') { crowdPilot(c.poll.labels[w], c.poll.counts[w] + ' of ' + total + (total === 1 ? ' vote' : ' votes')); return; }
     const pick = CROWD.find((o) => o.label === c.poll!.labels[w]);
     bus.toast({ id: 'vote', kind: 'ok', title: 'The crowd picked: ' + c.poll.labels[w], text: c.poll.counts[w] + ' of ' + total + (total === 1 ? ' vote' : ' votes') });
     say('The crowd picked ' + c.poll.labels[w] + ' (' + c.poll.counts[w] + ' of ' + total + ' votes).' + (brain && pick ? ' Planning it now.' : ''));
@@ -989,13 +992,33 @@ if (LOCAL) {
     crowdOn = true; crowdUrl = r.urls?.[0] || null; crowdEmojis = r.emojis || []; crowdPoll = r.poll || null;
     const b = $<HTMLButtonElement>('crowdbtn'); b.hidden = false; showCrowd();
     b.onclick = async () => {
-      try {
-        if (crowdPoll && crowdPoll.running) { await api('/api/crowd/close', {}); return; }
-        crowdPoll = await api<CrowdPoll>('/api/crowd/poll', { labels: CROWD.map((o) => o.label), seconds: 45 });
-        showCrowd(); bus.toast({ id: 'vote', kind: 'info', title: 'Vote open for 45 seconds', text: 'The stage screen shows the QR code.' }); say('Vote open for 45 seconds. The stage screen shows the QR code.' + (crowdUrl ? ' Phones open ' + crowdUrl : ''));
-      } catch (e) { bus.toast({ id: 'vote', kind: 'error', title: 'Could not start the vote', text: String((e as Error).message) }); say('Could not start the vote: ' + String((e as Error).message)); }
+      if (crowdPoll && crowdPoll.running) { await api('/api/crowd/close', {}).catch(() => {}); return; }
+      await openVote(45);
     };
   }).catch(() => {});
+}
+/** Opens a crowd vote with the usual four choices. */
+async function openVote(seconds: number) {
+  try {
+    crowdPoll = await api<CrowdPoll>('/api/crowd/poll', { labels: CROWD.map((o) => o.label), seconds });
+    showCrowd(); bus.toast({ id: 'vote', kind: 'info', title: 'Vote open for ' + seconds + ' seconds', text: 'The stage screen shows the QR code.' }); say('Vote open for ' + seconds + ' seconds. The stage screen shows the QR code.' + (crowdUrl ? ' Phones open ' + crowdUrl : ''));
+  } catch (e) { bus.toast({ id: 'vote', kind: 'error', title: 'Could not start the vote', text: String((e as Error).message) }); say('Could not start the vote: ' + String((e as Error).message)); }
+}
+/** While autopilot plays, a vote's result acts on autopilot instead of going to the AI. */
+function crowdPilot(label: string, count: string) {
+  const st = pilot.status(), part = pilot.set?.sections.find((x) => x.id === st.section), k = st.deck ? S[st.deck] : null;
+  const e = crowdRules.apply(label, clock(), pilot.played.length, k ? fresh(k) : 0, part?.votes !== false);
+  if (e.skip) pilot.skip();
+  bus.toast({ id: 'vote', kind: e.ok ? 'ok' : 'info', title: 'The crowd picked: ' + label, text: count + '. ' + e.text });
+  note(e.ok ? 'info' : 'warn', 'Crowd vote: ' + label + ' (' + count + '). ' + e.text);
+  publishPilot();
+}
+let lastVoteAt = 0;
+/** Opens a vote by itself every so many songs, if the set asks for it. */
+function autoVote() {
+  const v = pilot.set?.votes; if (!crowdOn || !v || pilot.state !== 'on' || (crowdPoll && crowdPoll.running)) return;
+  const part = pilot.set!.sections.find((x) => x.id === pilot.status().section);
+  if (voteDue(pilot.played.length, v.every, lastVoteAt, part?.votes !== false)) { lastVoteAt = pilot.played.length; void openVote(v.seconds); }
 }
 void crowdOn;
 
@@ -1044,7 +1067,9 @@ const hands: Hands = {
   say,
   seek: (d, beat) => { const k = S[d]; seek(k, Math.max(0, k.song.first + beat * 60 / k.song.bpm)); },
 };
-const pilot = new Autopilot(hands);
+const crowdRules = new CrowdRules();
+const pilot: Autopilot = new Autopilot(hands, picker(() => crowdRules.leaning(pilot.played.length)));
+pilot.lean = () => crowdRules.leaning(pilot.played.length);
 function showPilot() {
   const b = $<HTMLButtonElement>('apbtn'), st = pilot.state;
   b.textContent = st === 'on' ? 'Autopilot on' : st === 'paused' ? 'Autopilot paused' : 'Autopilot';
@@ -1057,7 +1082,7 @@ function publishPilot() {
   if (pilot.state === 'off') { if (bus.pilot()) bus.setPilot(null); return; }
   const st = pilot.status(), k = st.deck ? S[st.deck] : null;
   bus.setPilot({
-    status: st, upcoming: pilot.upcoming(8), speech: !!speech, incidents,
+    status: st, upcoming: pilot.upcoming(8), speech: !!speech, incidents, lean: crowdRules.leaning(pilot.played.length)?.why ?? null,
     left: k && !k.song.wrap ? Math.max(0, dur(k) - fresh(k)) : null,
     mixIn: k && st.mixIn !== null ? st.mixIn * 60 / bpm(k) : null,
     act: (a, id, to) => {
@@ -1099,6 +1124,7 @@ async function pilotDo(action: string, name?: string, section?: string, played: 
         rehearsal = { set: n, running: true, songs: 0, total: new Set(set.sections.flatMap((x) => x.songs.map((y) => y.id))).size, mixes: [], rescues: 0, longestSilence: 0, silence: 0, peak: 0, failed: [], at: Date.now() };
         lastSong = null; hows.clear(); postRehearsal();
       }
+      crowdRules.reset(); lastVoteAt = played.length;
       pilot.start(set, at, played); pilotFile = pilot.rehearse ? '' : n; dog.reset(); void loadBackup(set); void onBattery();
       bus.toast({ id: 'pilot', kind: 'ok', title: 'Autopilot is playing ' + (set.name || n), text: 'Touch any control to take it back. Esc takes over, and the music keeps playing.' });
       return { ok: true, msg: AU.ctx && AU.ctx.state !== 'running' ? 'Started, but the browser is holding the sound back: click the console once.' : 'Autopilot is playing ' + (set.name || n) + '.' };
@@ -1371,7 +1397,7 @@ function logic() {
     AU.apply(S); moving = true;
   }
   if (plan && plan.run) { runPlan(plan); moving = true; }
-  pilot.step(); saveProgress(now); if (now - lastPublish > 500 && pilot.state !== 'off' && document.visibilityState === 'visible') { lastPublish = now; publishPilot(); } if (now - lastDog >= 100) { lastDog = now; dog.step(); followRehearsal(); } if (AU.ctx) watchOutput();
+  pilot.step(); saveProgress(now); if (now - lastPublish > 500 && pilot.state !== 'off' && document.visibilityState === 'visible') { lastPublish = now; publishPilot(); } if (now - lastDog >= 100) { lastDog = now; dog.step(); followRehearsal(); autoVote(); } if (AU.ctx) watchOutput();
 }
 try {
   // Timers in a worker keep running in a hidden tab, where the page's own timers slow down to once a second or less.

@@ -11,6 +11,8 @@ export interface PilotView {
   mixIn: number | null;
   incidents: { at: number; kind: 'ok' | 'warn' | 'error' | 'info'; text: string }[];
   speech: boolean;
+  /** Why the next picks lean one way, such as a crowd vote. */
+  lean: string | null;
   act(action: 'pause' | 'resume' | 'next' | 'takeover' | 'speech' | 'stop' | 'skip' | 'lock' | 'unlock' | 'move', id?: string, to?: number): void;
 }
 

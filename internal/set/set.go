@@ -47,6 +47,14 @@ type File struct {
 	Name     string    `json:"name"`
 	Sections []Section `json:"sections"`
 	Backup   string    `json:"backup,omitempty"`
+	// Votes opens a crowd vote by itself every so many songs, when phone voting is on.
+	Votes *AutoVote `json:"votes,omitempty"`
+}
+
+// AutoVote opens a vote after every Every songs, for Seconds seconds.
+type AutoVote struct {
+	Every   int `json:"every"`
+	Seconds int `json:"seconds,omitempty"`
 }
 
 // Song is a song as the console needs it.
@@ -69,9 +77,10 @@ type Part struct {
 
 // Resolved is a set ready to play.
 type Resolved struct {
-	Name     string `json:"name"`
-	Sections []Part `json:"sections"`
-	Backup   []Song `json:"backup"`
+	Name     string    `json:"name"`
+	Sections []Part    `json:"sections"`
+	Backup   []Song    `json:"backup"`
+	Votes    *AutoVote `json:"votes,omitempty"`
 }
 
 // ErrNoSet means there is no set file with that name.
@@ -157,6 +166,17 @@ func Parse(b []byte) (File, error) {
 	if len(f.Sections) == 0 {
 		ps = append(ps, Problem{Msg: "the set has no sections"})
 	}
+	if v := f.Votes; v != nil {
+		if v.Seconds == 0 {
+			v.Seconds = 45
+		}
+		if v.Every < 1 || v.Every > 50 {
+			ps = append(ps, Problem{Msg: "votes.every is how many songs between votes, from 1 to 50"})
+		}
+		if v.Seconds < 15 || v.Seconds > 120 {
+			ps = append(ps, Problem{Msg: "votes.seconds is how long a vote stays open, from 15 to 120"})
+		}
+	}
 	seen := map[string]bool{}
 	for i, s := range f.Sections {
 		id := s.ID
@@ -211,7 +231,7 @@ func plain(err error) string {
 // Resolve finds every song of the set in the music folder. Only songs the library found there can be used,
 // so a path outside the music folder, a link or a hidden file is refused.
 func Resolve(f File, lib *library.Library) (Resolved, error) {
-	r := Resolved{Name: f.Name, Sections: []Part{}, Backup: []Song{}}
+	r := Resolved{Name: f.Name, Sections: []Part{}, Backup: []Song{}, Votes: f.Votes}
 	all := lib.List()
 	var ps Problems
 	for _, s := range f.Sections {
