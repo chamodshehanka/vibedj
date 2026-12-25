@@ -23,6 +23,7 @@ import (
 	"github.com/chamodshehanka/vibedj/internal/crowd"
 	"github.com/chamodshehanka/vibedj/internal/crowdweb"
 	"github.com/chamodshehanka/vibedj/internal/library"
+	"github.com/chamodshehanka/vibedj/internal/set"
 	"github.com/chamodshehanka/vibedj/internal/theme"
 )
 
@@ -181,6 +182,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			fail(w, 404, "Not analysed yet")
 		}
+	case p == "/api/sets":
+		writeJSON(w, 200, set.List())
+	case strings.HasPrefix(p, "/api/set/"):
+		s.setAPI(w, strings.TrimPrefix(p, "/api/set/"))
 	case p == "/api/meta" && r.Method == http.MethodPost:
 		var b struct {
 			ID       string  `json:"id"`
@@ -484,4 +489,30 @@ func serveImage(w http.ResponseWriter, r *http.Request, path string, ok bool) {
 	w.Header().Set("x-content-type-options", "nosniff")
 	w.Header().Set("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:")
 	http.ServeContent(w, r, filepath.Base(path), st.ModTime(), f)
+}
+
+// setAPI answers a set by name, with its songs found in the music folder and anything to look at before the event.
+func (s *Server) setAPI(w http.ResponseWriter, name string) {
+	problems := func(err error) {
+		ps, ok := errors.AsType[set.Problems](err)
+		if !ok {
+			ps = set.Problems{{Msg: err.Error()}}
+		}
+		writeJSON(w, 422, map[string]any{"error": "The set has problems", "problems": []set.Problem(ps)})
+	}
+	f, err := set.Load(name)
+	if errors.Is(err, set.ErrNoSet) {
+		fail(w, 404, err.Error())
+		return
+	}
+	if err != nil {
+		problems(err)
+		return
+	}
+	r, err := set.Resolve(f, s.Lib)
+	if err != nil {
+		problems(err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"set": r, "warnings": set.Check(r)})
 }

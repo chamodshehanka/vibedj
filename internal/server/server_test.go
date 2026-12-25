@@ -150,3 +150,23 @@ func TestVersionAndQuit(t *testing.T) {
 		t.Fatal("did not quit")
 	}
 }
+
+func TestSets(t *testing.T) {
+	t.Setenv("VIBEDJ_HOME", t.TempDir())
+	s, id := setup(t)
+	os.MkdirAll(filepath.Join(os.Getenv("VIBEDJ_HOME"), "sets"), 0o755)
+	os.WriteFile(filepath.Join(os.Getenv("VIBEDJ_HOME"), "sets", "Party.json"), []byte(`{"name":"Party","sections":[{"id":"main","songs":["folder:House"]}]}`), 0o644)
+	os.WriteFile(filepath.Join(os.Getenv("VIBEDJ_HOME"), "sets", "Bad.json"), []byte(`{"sections":[{"id":"main","songs":["../x.mp3"]}]}`), 0o644)
+	if w := do(s, "GET", "/api/sets", "localhost:4242", "", false); w.Code != 200 || w.Body.String() != "[\"Bad\",\"Party\"]\n" {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if w := do(s, "GET", "/api/set/Party", "localhost:4242", "", false); w.Code != 200 || !strings.Contains(w.Body.String(), id) || !strings.Contains(w.Body.String(), "backup") {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if w := do(s, "GET", "/api/set/Bad", "localhost:4242", "", false); w.Code != 422 || !strings.Contains(w.Body.String(), "outside the music folder") {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if w := do(s, "GET", "/api/set/Nope", "localhost:4242", "", false); w.Code != 404 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+}

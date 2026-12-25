@@ -37,6 +37,7 @@ Usage
   vibedj config                                       Show settings
   vibedj config set <key> <value>                     Change a setting (saved)
   vibedj generate [options] "<prompt>"                Make an AI track with Lyria into your music folder
+  vibedj set [show|check] <name>                      List sets for autopilot, show one, or check it before the event
   vibedj themes                                       List themes; pick one with: vibedj config set theme devfest
   vibedj version [--check]                            Show the version, or check for a newer one
   vibedj update                                       Update to the latest release
@@ -105,6 +106,8 @@ func main() {
 		return
 	case "generate":
 		os.Exit(generate(args))
+	case "set", "sets":
+		os.Exit(sets(args))
 	case "", "mcp", "start":
 	default:
 		tui.Fail("Unknown command %q.\n", cmd)
