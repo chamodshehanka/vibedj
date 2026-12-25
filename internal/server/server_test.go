@@ -170,3 +170,15 @@ func TestSets(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 }
+
+func TestEventLog(t *testing.T) {
+	t.Setenv("VIBEDJ_HOME", t.TempDir())
+	s, _ := setup(t)
+	if w := do(s, "POST", "/api/log", "localhost:4242", `{"kind":"error","text":"Silence for 3 seconds:\nplaying the backup music."}`, true); w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+	b, err := os.ReadFile(filepath.Join(LogDir(), time.Now().Format("2006-01-02")+".log"))
+	if err != nil || !strings.Contains(string(b), "error  Silence for 3 seconds: playing the backup music.") {
+		t.Fatalf("%q %v", b, err)
+	}
+}

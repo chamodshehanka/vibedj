@@ -219,6 +219,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, 200, res)
+	case p == "/api/log" && r.Method == http.MethodPost:
+		var b struct {
+			Kind string `json:"kind"`
+			Text string `json:"text"`
+		}
+		if err := readBody(r, 4<<10, &b); err != nil {
+			fail(w, 400, "Bad JSON")
+			return
+		}
+		writeJSON(w, 200, map[string]bool{"ok": s.Note(b.Kind, b.Text) == nil})
 	case p == "/api/events":
 		s.events(w, r)
 	case p == "/api/state":

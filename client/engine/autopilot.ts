@@ -87,8 +87,8 @@ export class Autopilot {
   constructor(private h: Hands, public pick: Picker = inOrder) {}
 
   /** Starts a set from its first section, or carries on with whatever is playing. */
-  start(set: PlaySet, section = 0) {
-    this.set = set; this.part = Math.max(0, Math.min(set.sections.length - 1, section)); this.played = []; this.failed.clear();
+  start(set: PlaySet, section = 0, played: string[] = []) {
+    this.set = set; this.part = Math.max(0, Math.min(set.sections.length - 1, section)); this.played = [...played]; this.failed.clear();
     this.cur = null; this.next = null; this.after = null; this.forced = false; this.forcedAt = -1; this.wanted = null; this.stoppedAt = null;
     this.state = 'on'; this.adopt(); this.tell('Autopilot is playing ' + (set.name || 'the set') + '.');
   }
@@ -105,6 +105,12 @@ export class Autopilot {
     // A song already waiting from another section is put back.
     if (this.next && this.next.part !== i && !this.after) this.next = null;
     this.tell('Starting ' + id + ' at the next phrase.'); return true;
+  }
+
+  /** For the silence watchdog: start the song waiting on the other deck now. False when there is none. */
+  rescue(): boolean {
+    if (this.state !== 'on' || !this.next || this.after || this.loading) return false;
+    this.mix(this.kickoff(this.next.d)); return true;
   }
 
   /** Called many times a second. Cheap when nothing needs doing. */
@@ -211,6 +217,8 @@ export class Autopilot {
     const steps: Step[] = [
       { do: 'set', key: 'xf', to: d === 'a' ? 0 : 1, beat: 0 }, { do: 'set', key: `${d}.vol`, to: 0.85, beat: 0 }, { do: 'set', key: `${d}.low`, to: 0.5, beat: 0 },
       { do: 'set', key: `${d}.tempo`, to: 0, beat: 0 }, { do: 'play', deck: d, beat: 0 },
+      // The other deck has ended, or failed: make sure it is stopped.
+      { do: 'pause', deck: other(d), beat: 0 },
     ];
     return { kind: 'none', beats: 0, reason: 'Starts the next song.', plan: { say: 'Starting the next song.', wait: false, steps } };
   }

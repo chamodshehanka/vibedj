@@ -27,7 +27,7 @@ export interface Channel {
 interface Bus { cue: GainNode; room: GainNode; solo: GainNode; mr: GainNode; mc: GainNode; rl: GainNode; rr: GainNode; cl: GainNode; cr: GainNode }
 
 export let ctx: AudioContext | null = null;
-let master: GainNode, kind: '' | 'worklet' = '', bus: Bus;
+let master: GainNode, duckGain: GainNode, out: AnalyserNode, backupGain: GainNode, backupBuf: AudioBuffer | null = null, backupSrc: AudioBufferSourceNode | null = null, kind: '' | 'worklet' = '', bus: Bus;
 export const chan: Partial<Record<DeckId, Channel>> = {};
 /** "worklet" when decks play on the audio thread, "" for the older ScriptProcessor fallback. */
 export const engine = () => kind;
@@ -38,7 +38,10 @@ export async function boot(): Promise<void> {
   const c0 = new C({ latencyHint: 'interactive' }); ctx = c0; void c0.resume();
   master = c0.createGain();
   const lim = c0.createDynamicsCompressor(); lim.threshold.value = -4; lim.ratio.value = 12; lim.attack.value = 0.002;
-  master.connect(lim);
+  // Ducking fades everything down for a speech. The meter listens to what the room hears, for the silence watchdog.
+  duckGain = c0.createGain(); master.connect(duckGain); duckGain.connect(lim);
+  out = c0.createAnalyser(); out.fftSize = 2048; lim.connect(out);
+  backupGain = c0.createGain(); backupGain.gain.value = 0; backupGain.connect(master);
   // Outputs: the room mix, a headphone bus, and a split that puts one on each side of the jack.
   const G = (v = 0) => { const n = c0.createGain(); n.gain.value = v; return n; };
   const mono = () => { const n = G(1); n.channelCount = 1; n.channelCountMode = 'explicit'; return n; };
@@ -96,6 +99,35 @@ export function apply(s: State): void {
     to(c.fade.gain, k.vol * k.vol); to(c.pfl.gain, k.pfl ? 1 : 0);
     const x = s.xf;
     to(c.x.gain, d === 'a' ? Math.min(1, Math.cos(x * Math.PI / 2) * 1.414) : Math.min(1, Math.sin(x * Math.PI / 2) * 1.414));
+  }
+}
+
+const big = new Float32Array(2048);
+/** Peak level of what the room hears right now, 0 to about 1. */
+export function outLevel(): number {
+  if (!ctx || !out) return 0;
+  out.getFloatTimeDomainData(big);
+  let m = 0; for (const v of big) m = Math.max(m, Math.abs(v)); return m;
+}
+/** Fades everything the room hears to `to` (0 to 1) over `secs`. */
+export function duck(to: number, secs: number): void {
+  if (!ctx) return; const g = duckGain.gain, t = ctx.currentTime;
+  g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(to, t + Math.max(0.01, secs));
+}
+/** Keeps a decoded song ready to play if the decks fail. It never goes through a deck, so it plays whatever they do. */
+export function setBackup(buf: AudioBuffer | null): void { backupBuf = buf; if (!buf) backup(false, 0.5); }
+export const hasBackup = () => !!backupBuf;
+export const backupPlaying = () => !!backupSrc;
+export function backup(on: boolean, secs = 2): void {
+  if (!ctx) return; const g = backupGain.gain, t = ctx.currentTime;
+  g.cancelScheduledValues(t); g.setValueAtTime(g.value, t);
+  if (on) {
+    if (!backupBuf) return;
+    if (!backupSrc) { const s = ctx.createBufferSource(); s.buffer = backupBuf; s.loop = true; s.connect(backupGain); s.start(); backupSrc = s; }
+    g.linearRampToValueAtTime(0.8, t + secs);
+  } else if (backupSrc) {
+    const s = backupSrc; backupSrc = null; g.linearRampToValueAtTime(0, t + secs);
+    setTimeout(() => { try { s.stop(); s.disconnect(); } catch { /* already stopped */ } }, secs * 1000 + 100);
   }
 }
 

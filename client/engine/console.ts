@@ -15,6 +15,7 @@ import type {
 } from './types';
 
 import { Autopilot, type Hands, type PlaySet } from './autopilot';
+import { Watchdog, QUIET } from './watchdog';
 import { asset } from '../lib/site';
 import { ANALYZER } from './threads.gen';
 
@@ -1035,15 +1036,17 @@ async function pilotDo(action: string, name?: string, section?: string): Promise
       await awake();
       const at = section ? Math.max(0, set.sections.findIndex((x) => x.id === section)) : 0;
       if (S.auto) endAuto('stopped', 'Autopilot took over.'); if (plan) stopPlan();
-      pilot.start(set, at);
+      pilot.start(set, at); dog.reset(); void loadBackup(set);
       bus.toast({ id: 'pilot', kind: 'ok', title: 'Autopilot is playing ' + (set.name || n), text: 'Touch any control to take it back. Esc takes over, and the music keeps playing.' });
       return { ok: true, msg: AU.ctx && AU.ctx.state !== 'running' ? 'Started, but the browser is holding the sound back: click the console once.' : 'Autopilot is playing ' + (set.name || n) + '.' };
     }
     case 'pause': pilot.pause(); return { ok: true, msg: 'Paused. The music keeps playing.' };
-    case 'resume': pilot.resume(); return { ok: pilot.state === 'on', msg: pilot.state === 'on' ? 'Autopilot is back on.' : 'Autopilot is not running. Start a set first.' };
+    case 'speech': return speechPause();
+    case 'resume-music': return speechResume();
+    case 'resume': if (speech) return speechResume(); pilot.resume(); return { ok: pilot.state === 'on', msg: pilot.state === 'on' ? 'Autopilot is back on.' : 'Autopilot is not running. Start a set first.' };
     case 'next': if (pilot.state !== 'on') return { ok: false, msg: 'Autopilot is not on.' }; pilot.skip(); return { ok: true, msg: 'Mixing into the next song soon.' };
     case 'section': return section && pilot.section(section) ? { ok: true, msg: 'Starting ' + section + ' at the next phrase.' } : { ok: false, msg: 'No section with that id in this set.' };
-    case 'stop': pilot.stop(); return { ok: true, msg: 'Autopilot is off. The music keeps playing.' };
+    case 'stop': pilot.stop(); AU.setBackup(null); return { ok: true, msg: 'Autopilot is off. The music keeps playing.' };
     case 'status': return { ok: true, msg: JSON.stringify(pilot.status()) };
   }
   return { ok: false, msg: 'Use start, pause, resume, next, section, stop or status.' };
@@ -1053,6 +1056,60 @@ function pilotButton() {
   if (pilot.state === 'paused') return pilotDo('resume');
   return pilotDo('start');
 }
+/* ---------- silence watchdog, speeches and the log ---------- */
+interface Incident { at: number; kind: 'ok' | 'warn' | 'error' | 'info'; text: string }
+/** What went wrong tonight, and what was done about it. Shown in the panel and written to the log. */
+const incidents: Incident[] = [];
+function note(kind: Incident['kind'], text: string) {
+  incidents.unshift({ at: Date.now(), kind, text }); incidents.length = Math.min(incidents.length, 30);
+  bus.toast({ id: 'dog', kind: kind === 'error' ? 'error' : kind === 'warn' ? 'warn' : kind === 'ok' ? 'ok' : 'info', title: text, ms: kind === 'error' ? 0 : undefined });
+  if (LOCAL) api('/api/log', { kind, text }).catch(() => {});
+  pilot.onChange();
+}
+/** Decks paused for a speech, to start again after it. Null when there is no speech. */
+let speech: DeckId[] | null = null;
+function speechPause(): { ok: boolean; msg: string } {
+  if (speech) return { ok: true, msg: 'Already paused for a speech.' };
+  const on = DECKS.filter((d) => S[d].on); speech = on;
+  if (pilot.state === 'on') pilot.pause('Paused for a speech. Press Resume to bring the music back.');
+  AU.duck(0, 2); setTimeout(() => { if (speech === on) for (const d of on) { const k = S[d]; k.on = false; send(k, { on: false }); } }, 2100);
+  note('info', 'Paused for a speech.'); return { ok: true, msg: 'The music fades out for the speech.' };
+}
+function speechResume(): { ok: boolean; msg: string } {
+  if (!speech) return { ok: true, msg: 'The music is already playing.' };
+  const on = speech; speech = null;
+  for (const d of on) { const k = S[d]; if (!k.on) { k.on = true; k.pos = fresh(k); send(k, { on: true }); } }
+  AU.duck(1, 2); if (pilot.state === 'paused') pilot.resume();
+  note('info', 'The music is back after the speech.'); return { ok: true, msg: 'The music fades back in.' };
+}
+const dog = new Watchdog({
+  now: () => performance.now() / 1000,
+  level: () => (AU.ctx && AU.ctx.state === 'running' ? AU.outLevel() : 0),
+  expect: () => (speech ? 'quiet' : pilot.state === 'on' ? 'music' : 'off'),
+  decksHeard: () => DECKS.some((d) => S[d].on && AU.level(d) > QUIET),
+  startDeck: () => pilot.rescue(),
+  backup: (on) => AU.backup(on),
+  backupOn: AU.backupPlaying,
+  tell: (kind, text) => note(kind, text),
+});
+/** Decodes the set's backup song once, at the start, and keeps it ready outside the decks. */
+async function loadBackup(set: PlaySet) {
+  const b = set.backup[0]; if (!b || !AU.ctx) { if (!b) note('warn', 'This set has no backup music. Add "backup" to the set file.'); return; }
+  try {
+    const r = await fetch('/api/song/' + encodeURIComponent(b.id)); if (!r.ok) throw Error();
+    AU.setBackup(await AU.ctx.decodeAudioData(await r.arrayBuffer()));
+  } catch { note('warn', 'The backup song ' + b.title + ' could not be read, so there is no backup music.'); }
+}
+let ctxWatched = false;
+/** Notices when the browser suspends the audio, or the speakers or headphones change. */
+function watchOutput() {
+  if (ctxWatched || !AU.ctx) return; ctxWatched = true; const c = AU.ctx;
+  c.addEventListener('statechange', () => {
+    if (c.state !== 'running' && pilot.state === 'on') { note('error', 'The browser stopped the audio (' + c.state + '). Starting it again.'); void c.resume(); }
+  });
+  navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (pilot.state === 'on') note('warn', 'The audio outputs changed. Check that the speakers are still connected.'); });
+}
+
 /** Esc while autopilot runs: stop its move, pause it, and leave the music playing. */
 function takeOver() {
   if (plan && planJob === pilotJob) stopPlan('You have every control.');
@@ -1111,7 +1168,7 @@ $('stagebtn').onclick = () => { window.open(asset('stage/') + location.search, '
     const u = new URL(location.href); u.searchParams.delete('theme'); location.replace(u.href);
   });
 }
-let last = performance.now(), frame = 0, lastLogic = 0, moving = false;
+let last = performance.now(), frame = 0, lastLogic = 0, lastDog = 0, moving = false;
 /** Everything that has to happen on time: deck positions, Auto mix, plans and autopilot. It runs on each report from the
  *  audio thread, on a timer in a worker and on each frame, so it keeps going when the tab is hidden and frames stop. */
 function logic() {
@@ -1128,7 +1185,7 @@ function logic() {
     AU.apply(S); moving = true;
   }
   if (plan && plan.run) { runPlan(plan); moving = true; }
-  pilot.step();
+  pilot.step(); if (now - lastDog >= 100) { lastDog = now; dog.step(); } if (AU.ctx) watchOutput();
 }
 try {
   // Timers in a worker keep running in a hidden tab, where the page's own timers slow down to once a second or less.
@@ -1158,4 +1215,4 @@ function tick(now: number) {
 ink(); $('wait').hidden = true; $('dh').setAttribute('autofocus', ''); requestAnimationFrame(tick);
 if (document.fonts) Promise.all(['600', '700'].map((w) => document.fonts.load(w + ' 40px "Saira Semi Condensed"'))).then(ink, () => {});
 /** For tests and debugging in the browser console. */
-window.__dj = { bus, pilot, analyse, loading, arm, go, clean, facts, ask, plan: () => plan, fresh, S, V, cam, AU, load, hits, T };
+window.__dj = { bus, pilot, dog, incidents, breakDeck: (d: DeckId) => send(S[d], { free: true }), analyse, loading, arm, go, clean, facts, ask, plan: () => plan, fresh, S, V, cam, AU, load, hits, T };
