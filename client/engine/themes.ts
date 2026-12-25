@@ -1,5 +1,6 @@
 // Looks for the console and the stage screen. A theme sets every colour the two pages use.
 import type { DeckId } from './types';
+import { isVisual, type VisualName } from './visual-names';
 
 export interface Theme {
   id: string;
@@ -26,6 +27,8 @@ export interface Theme {
   logo?: string;
   /** Images the stage's "symbols" visual flies past, from the theme's folder. */
   symbols?: string[];
+  /** The visuals auto mode goes through, in order. Without it: lasers, tunnel, core, city and symbols. */
+  visuals?: VisualName[];
 }
 
 const GOOGLE = { blue: '#4285F4', red: '#EA4335', yellow: '#FBBC04', green: '#34A853' };
@@ -52,6 +55,14 @@ export const THEMES: Record<string, Theme> = {
     palette: [GOOGLE.blue, GOOGLE.red, GOOGLE.yellow, GOOGLE.green],
     tiles: ['Gemini', 'Android', 'Firebase', 'Flutter', 'Cloud', 'Web'],
     event: { title: 'DevFest', subtitle: 'Find a seat, the show starts soon', countdown: 'Opening keynote in', done: 'Welcome to DevFest' },
+  },
+  // Colours from the flag: gold, saffron, maroon (made brighter to glow on a dark screen) and green.
+  lanka: {
+    id: 'lanka', name: 'Sri Lanka', mode: 'dark', bg: '#120b0e', ink: '#f6efe6', dim: '#c4b8ab', panel: '#1d1418', room: '#0e0a0c',
+    deck: { a: '#ffbe29', b: '#1fb58f' },
+    pads: ['#ffbe29', '#ff8a1f', '#e0306a', '#1fb58f', '#ffd76e', '#ffb067', '#f07aa0', '#6fd8b8'],
+    palette: ['#ffbe29', '#ff8a1f', '#e0306a', '#1fb58f'],
+    visuals: ['lanterns', 'landmarks', 'perahera', 'lasers', 'tunnel', 'core'],
   },
 };
 
@@ -86,6 +97,7 @@ export function resolve(choice: ThemeChoice | string | null | undefined): Theme 
     },
     logo: typeof o.logo === 'string' && /^\/api\/theme\/logo(\?[\w=.-]*)?$/.test(o.logo) ? o.logo : undefined,
     symbols: Array.isArray(o.symbols) ? o.symbols.filter((s) => typeof s === 'string' && /^\/api\/theme\/symbol\/\d{1,2}$/.test(s)) : undefined,
+    visuals: Array.isArray(o.visuals) ? [...new Set(o.visuals.filter(isVisual))] : base.visuals,
   };
 }
 
