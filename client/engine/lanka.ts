@@ -1,6 +1,7 @@
-// Sri Lankan stage visuals: Vesak lanterns, landmarks along a road, and a perahera of elephants. They are drawn as
-// neon outlines, like the other visuals, and move on the beat. The landmark and elephant shapes follow the 3D island
-// on the DevFest Sri Lanka 2026 website (github.com/gdgsrilanka/devfest-sri-lanka-2026, lib/scene/landmarks.ts).
+// Sri Lankan stage visuals: landmarks along a road, elephants and peacocks, and surfers on the south coast. They are
+// drawn as neon outlines, like the other visuals, and move on the beat. No religious symbols, so they suit any crowd.
+// The landmark and elephant shapes follow the 3D island on the DevFest Sri Lanka 2026 website
+// (github.com/gdgsrilanka/devfest-sri-lanka-2026, lib/scene/landmarks.ts).
 //
 // Flashing: lights chase and glow with the beat, but nothing fills the screen or strobes; the drop's one flash is in
 // visuals.ts.
@@ -9,7 +10,15 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Pulse } from './visuals';
 
 export interface Look { color(i: number): T.Color; additive: boolean }
-export interface Beat { p: Pulse; t: number; kick: number; amp: number; hot: number; travel: number; /** Screen height in pixels, for dot sizes. */ h: number }
+export interface Beat {
+  p: Pulse; t: number; kick: number; amp: number; hot: number; travel: number;
+  /** Seconds since the last drop. */
+  age: number;
+  /** Screen height in pixels, for dot sizes. */
+  h: number;
+  /** How far the view reaches sideways at one unit away: about 1 on a 16:9 screen, more on a wide LED wall. */
+  wide: number;
+}
 export interface LankaScene { group: T.Group; frame(b: Beat): void }
 
 const TAU = Math.PI * 2;
@@ -72,67 +81,6 @@ function dots(points: number[][], colors: T.Color[], seeds: number[]): T.BufferG
   return g;
 }
 
-/* ---------- Vesak lanterns ---------- */
-
-/** Rows of Vesak kudu lanterns on strings across the stage, coming towards the crowd, with oil lamps along the floor. */
-export function lanterns(look: Look): LankaScene {
-  const group = new T.Group(), ROWS = 6, GAP = 12, DEPTH = ROWS * GAP;
-  // A star lantern: an eight-sided body with eight points around it and one on top, and paper tails below.
-  const body = merge([
-    [new T.OctahedronGeometry(1, 0), 0, 0, 0, 0, 0, 0, 1.1, 1.45, 1.1],
-    ...Array.from({ length: 8 }, (_, k): Part => { const a = (k / 8) * TAU; return [new T.ConeGeometry(0.22, 0.9, 4), Math.cos(a) * 1.25, 0, Math.sin(a) * 1.25, 0, -a, -Math.PI / 2]; }),
-    [new T.ConeGeometry(0.2, 0.8, 4), 0, 1.75, 0],
-  ]);
-  const tails = merge([-0.4, 0, 0.4].map((x, k): Part => { const p = new T.PlaneGeometry(0.16, 3 + k * 0.4); p.translate(0, -(1.5 + k * 0.2), 0); return [p, x, 0, 0, 0, k * 0.6]; }));
-  const glowGeo = new T.SphereGeometry(0.42, 10, 8);
-  const wire = new T.LineBasicMaterial({ color: look.additive ? 0x555555 : 0x999999, transparent: true, depthWrite: false });
-  type Lamp = { g: T.Group; tail: T.Group; n: Neon; glow: T.MeshBasicMaterial; i: number };
-  const rows: { g: T.Group; lamps: Lamp[] }[] = [];
-  const sag = (x: number) => 10 - 3.2 * (1 - (x / 26) ** 2);
-  for (let r = 0; r < ROWS; r++) {
-    const row = new T.Group(), lamps: Lamp[] = [];
-    row.add(new T.Line(new T.BufferGeometry().setFromPoints(Array.from({ length: 41 }, (_, k) => { const x = -26 + k * 1.3; return new T.Vector3(x, sag(x), 0); })), wire));
-    for (let j = 0; j < 5; j++) {
-      const i = r * 5 + j, x = -18 + j * 9 + (r % 2 ? 4.5 : 0) - (r % 2 && j === 4 ? 45 : 0), y = sag(x) - 3;
-      const n = new Neon(look, 0.22), g = shape(body, n); g.position.set(x, y, 0);
-      const tail = shape(tails, n); tail.position.y = -1.3; g.add(tail);
-      const glow = new T.MeshBasicMaterial({ color: GOLD, transparent: true, depthWrite: false, blending: look.additive ? T.AdditiveBlending : T.NormalBlending });
-      g.add(new T.Mesh(glowGeo, glow));
-      row.add(new T.Line(new T.BufferGeometry().setFromPoints([new T.Vector3(x, sag(x), 0), new T.Vector3(x, y + 1.6, 0)]), wire));
-      row.add(g); lamps.push({ g, tail, n, glow, i });
-    }
-    group.add(row); rows.push({ g: row, lamps });
-  }
-  // Pahana: little oil lamps in rows along the floor, flickering.
-  const pts: number[][] = [], cols: T.Color[] = [], seeds: number[] = [];
-  for (let k = 0; k < 160; k++) { pts.push([(k % 2 ? -1 : 1) * (5 + hash(k) * 16), -8, -hash(k + 5) * DEPTH]); cols.push(GOLD.clone().lerp(new T.Color('#ff7a1a'), hash(k + 3) * 0.6)); seeds.push(hash(k + 9)); }
-  const lampMat = chaseMaterial(look.additive), floor = new T.Points(dots(pts, cols, seeds), lampMat); floor.frustumCulled = false; floor.position.z = 4; group.add(floor);
-
-  return {
-    group,
-    frame({ p, t, kick, amp, hot, travel, h }) {
-      const bar = Math.floor(p.beat / 4), beat = Math.floor(p.beat);
-      rows.forEach(({ g: row, lamps }, r) => {
-        const z = (((r * GAP + travel * 0.8) % DEPTH) + DEPTH) % DEPTH, near = z / DEPTH;
-        // Rows fade out before they reach the crowd, so their tails never fill the screen.
-        row.position.z = z - DEPTH - 4;
-        const fade = Math.min(1, near * 3) * Math.min(1, (1 - near) * 4);
-        for (const L of lamps) {
-          // Every fourth lantern answers the kick, and the turn moves along on each beat.
-          const lead = (L.i + beat) % 4 === 0 ? 1 : 0, c = look.color(L.i + bar);
-          L.n.set(c, 0.6 + amp * 0.5 + kick * 0.5 * lead + hot * 0.7, fade);
-          L.glow.color.copy(GOLD).lerp(c, 0.35); L.glow.opacity = (0.22 + amp * 0.2 + kick * lead * 0.35 + hot * 0.4) * fade * (look.additive ? 1 : 0.5);
-          L.g.rotation.set(0, t * (0.35 + p.build * 1.4) + L.i, Math.sin(p.beat * Math.PI / 2 + L.i * 0.7) * 0.12 * (0.4 + amp) + kick * 0.05);
-          L.g.scale.setScalar(1 + kick * 0.1 * lead + hot * 0.3 - p.build * 0.12);
-          L.tail.rotation.set(Math.sin(t * 1.7 + L.i) * 0.12, 0, Math.sin(t * 2.1 + L.i) * 0.1 + Math.sin(p.beat * Math.PI) * 0.08 * amp);
-        }
-      });
-      const u = lampMat.uniforms; u.shift.value = travel * 0.8; u.wrap.value = DEPTH;
-      u.beat.value = p.beat * 2 + t * 0.5; u.glow.value = 0.6 + amp * 0.4 + hot * 0.5; u.size.value = (h / 720) * (260 + kick * 60);
-    },
-  };
-}
-
 /* ---------- landmarks ---------- */
 
 /** A jagged rock, like Sigiriya: a cylinder with its points pushed about, the same every time. */
@@ -145,10 +93,10 @@ function rock() {
   return g;
 }
 
-type Kind = 'lotus' | 'sigiriya' | 'stupa' | 'lighthouse' | 'palm';
+type Kind = 'lotus' | 'sigiriya' | 'towers' | 'lighthouse' | 'palm';
 type Mark = { g: T.Group; n: Neon; kind: Kind; i: number; base: number; crown?: T.Group; beam?: T.Mesh<T.BufferGeometry, T.MeshBasicMaterial>; side: number };
 
-/** Lotus Tower, Sigiriya, a stupa, Galle lighthouse and palms along both sides of a road, under the Nine Arch Bridge. */
+/** Lotus Tower, Sigiriya, Colombo's twin towers, Galle lighthouse and palms along both sides of a road, under the Nine Arch Bridge. */
 export function landmarks(look: Look): LankaScene {
   const group = new T.Group(), DEPTH = 96, PER = 6, GROUND = -8;
   const geos: Record<Kind, T.BufferGeometry> = {
@@ -161,10 +109,11 @@ export function landmarks(look: Look): LankaScene {
       ...[-1, 1].map((s): Part => [new T.BoxGeometry(0.55, 0.55, 0.9), s * 0.55, 0.28, 2.9]),
       ...Array.from({ length: 5 }, (_, i): Part => [new T.BoxGeometry(0.5, 0.12, 0.3), 0, 0.08 + i * 0.24, 2.7 - i * 0.2]),
     ]),
-    stupa: merge([
-      [new T.CylinderGeometry(2.7, 2.7, 0.3, 16), 0, 0.15, 0], [new T.CylinderGeometry(2.4, 2.4, 0.3, 16), 0, 0.45, 0],
-      [new T.SphereGeometry(2, 16, 8, 0, TAU, 0, Math.PI / 2), 0, 0.6, 0, 0, 0, 0, 1, 1.05, 1],
-      [new T.BoxGeometry(0.9, 0.6, 0.9), 0, 3, 0], [new T.ConeGeometry(0.35, 2.4, 10), 0, 4.5, 0], [new T.SphereGeometry(0.12, 6, 4), 0, 5.8, 0],
+    // Two tall glass towers side by side, with a low block between them.
+    towers: merge([
+      ...[-0.75, 0.75].map((x): Part => [new T.BoxGeometry(1.1, 6.4, 1.1, 1, 8, 1), x, 3.2, 0]),
+      ...[-0.75, 0.75].map((x): Part => [new T.BoxGeometry(0.5, 0.5, 0.5), x, 6.65, 0]),
+      [new T.BoxGeometry(2.9, 1, 1.5), 0, 0.5, 0],
     ]),
     lighthouse: merge([
       [new T.CylinderGeometry(0.55, 0.65, 0.4, 10), 0, 0.2, 0], [new T.CylinderGeometry(0.3, 0.42, 3, 12), 0, 1.9, 0], [new T.CylinderGeometry(0.48, 0.48, 0.1, 12), 0, 3.45, 0],
@@ -181,8 +130,8 @@ export function landmarks(look: Look): LankaScene {
     const a = (l / 7) * TAU; return [new T.ConeGeometry(0.16, 1.1, 4), Math.cos(a) * 0.48, -0.1, -Math.sin(a) * 0.48, 0, a, -Math.PI / 2 - 0.5, 1, 1, 0.3];
   }));
   // Each side cycles through these; palms fill the gaps.
-  const order: Kind[][] = [['lotus', 'palm', 'stupa', 'palm', 'sigiriya', 'palm'], ['palm', 'lighthouse', 'palm', 'stupa', 'palm', 'lotus']];
-  const size: Record<Kind, number> = { lotus: 1.75, sigiriya: 2.4, stupa: 2.6, lighthouse: 2.8, palm: 3.4 };
+  const order: Kind[][] = [['lotus', 'palm', 'towers', 'palm', 'sigiriya', 'palm'], ['palm', 'lighthouse', 'palm', 'sigiriya', 'palm', 'towers']];
+  const size: Record<Kind, number> = { lotus: 1.75, sigiriya: 2.4, towers: 1.9, lighthouse: 2.8, palm: 3.4 };
   const marks: Mark[] = [];
   order.forEach((list, side) => list.forEach((kind, j) => {
     const i = side * PER + j, n = new Neon(look), g = shape(geos[kind], n, kind === 'sigiriya' ? 28 : 20), base = size[kind] * (0.9 + hash(i) * 0.2);
@@ -218,11 +167,12 @@ export function landmarks(look: Look): LankaScene {
 
   return {
     group,
-    frame({ p, t, kick, amp, hot, travel }) {
-      const bar = Math.floor(p.beat / 4), n = marks.length / 2;
+    frame({ p, t, kick, amp, hot, travel, wide }) {
+      // On a wide wall the landmarks stand further out, so the road is not lost in the middle.
+      const bar = Math.floor(p.beat / 4), n = marks.length / 2, out = Math.max(1, Math.sqrt(wide));
       for (const m of marks) {
         const j = m.i % n, z = (((j / n) * DEPTH + travel) % DEPTH + DEPTH) % DEPTH, near = z / DEPTH, fade = Math.min(1, near * 3) * Math.min(1, (1 - near) * 8);
-        m.g.position.set((m.side ? 1 : -1) * (13 + hash(m.i + 1) * 4 + (m.kind === 'palm' ? -3 : 0)), GROUND, z - DEPTH + 6);
+        m.g.position.set((m.side ? 1 : -1) * (13 + hash(m.i + 1) * 4 + (m.kind === 'palm' ? -3 : 0)) * out, GROUND, z - DEPTH + 6);
         const s = m.base * (1 + hot * 0.12);
         m.g.scale.set(s, s * (1 + kick * 0.06 + p.build * 0.08), s);
         m.n.set(look.color(m.i + bar + (m.kind === 'palm' ? 3 : 0)), 0.55 + amp * 0.45 + kick * 0.35 + hot * 0.6, fade);
@@ -244,79 +194,208 @@ export function landmarks(look: Look): LankaScene {
   };
 }
 
-/* ---------- perahera ---------- */
 
-/** A Kandy Esala Perahera: decorated elephants walk across the stage in step with the beat, with fire dancers between them. */
-export function perahera(look: Look): LankaScene {
-  const group = new T.Group(), COUNT = 5, GAP = 12, SPAN = COUNT * GAP, GROUND = -8, Z = -22, SCALE = 2.3;
-  const body = merge([
+/* ---------- shared: palms ---------- */
+
+/** A palm with a trunk that leans and curves, and a crown of leaves to sway. */
+function palmTree(n: Neon, lean: number): { g: T.Group; crown: T.Group } {
+  const parts: Part[] = []; let x = 0, y = 0;
+  for (let s = 0; s < 6; s++) { const a = lean * (0.3 + s * 0.12); parts.push([new T.CylinderGeometry(0.07, 0.09, 0.55, 5), x, y + 0.27, 0, 0, 0, -a]); x += Math.sin(a) * 0.55; y += Math.cos(a) * 0.55; }
+  const g = shape(merge(parts), n);
+  const crown = shape(merge(Array.from({ length: 8 }, (_, l): Part => {
+    const a = (l / 8) * TAU; return [new T.ConeGeometry(0.16, 1.3, 4), Math.cos(a) * 0.55, -0.15, -Math.sin(a) * 0.55, 0, a, -Math.PI / 2 - 0.55, 1, 1, 0.3];
+  })), n);
+  crown.position.set(x, y, 0); g.add(crown);
+  return { g, crown };
+}
+
+/* ---------- wildlife ---------- */
+
+/** A herd of elephants walking in step across the stage, a calf among them, with two peacocks in front that open their tails on the drop. */
+export function wildlife(look: Look): LankaScene {
+  const group = new T.Group(), COUNT = 6, GAP = 17, SPAN = COUNT * GAP, GROUND = -8, Z = -40, SCALE = 2.7;
+  const torso: Part[] = [
     [new T.SphereGeometry(1, 10, 8), 0, 1.15, 0, 0, 0, 0, 1.35, 0.95, 0.9],
     [new T.SphereGeometry(0.62, 10, 8), 1.45, 1.55, 0],
     ...[1, -1].map((s): Part => [new T.CylinderGeometry(0.5, 0.5, 0.06, 10), 1.2, 1.6, s * 0.55, Math.PI / 2, s * 0.4, 0]),
-    ...[1, -1].map((s): Part => [new T.ConeGeometry(0.06, 0.5, 5), 2.0, 1.15, s * 0.22, 0, 0, -2.1]),
     [new T.CylinderGeometry(0.03, 0.03, 0.7, 4), -1.38, 1, 0, 0, 0, 0.3],
-  ]);
+  ];
+  const tusker = merge([...torso, ...[1, -1].map((s): Part => [new T.ConeGeometry(0.06, 0.5, 5), 2.0, 1.15, s * 0.22, 0, 0, -2.1])]), plain = merge(torso);
   const legGeo = new T.CylinderGeometry(0.24, 0.27, 1, 7); legGeo.translate(0, -0.5, 0);
   const trunkGeo = new T.TubeGeometry(new T.CatmullRomCurve3([new T.Vector3(0, 0, 0), new T.Vector3(0.3, -0.5, 0), new T.Vector3(0.25, -1, 0), new T.Vector3(0.45, -1.25, 0)]), 10, 0.13, 6);
-  // The decorated cloth, the head cloth and the canopy on top.
-  const cloth = merge([
-    [new T.BoxGeometry(1.7, 0.1, 1.95), 0, 2.05, 0],
-    ...[1, -1].map((s): Part => [new T.BoxGeometry(1.7, 0.75, 0.05), 0, 1.65, s * 0.97]),
-    [new T.BoxGeometry(0.06, 0.9, 0.9), 2.02, 1.55, 0],
-    [new T.CylinderGeometry(0.06, 0.06, 0.6, 5), 0, 2.35, 0], [new T.ConeGeometry(0.55, 0.3, 8), 0, 2.75, 0],
-  ]);
-  const lightMat = chaseMaterial(look.additive), fireMat = chaseMaterial(look.additive);
-  // Lamps along the cloth's edges, and fire wheels of the dancers.
-  const lp: number[][] = [], lc: T.Color[] = [], ls: number[] = [];
-  for (const s of [1, -1]) for (const y of [1.3, 2.02]) for (let k = 0; k <= 12; k++) { lp.push([-0.84 + k * 0.14, y, s * 1.0]); lc.push(k % 3 ? GOLD : WHITE); ls.push(k / 12); }
-  for (let k = 0; k <= 8; k++) { lp.push([2.06, 1.1 + k * 0.1, -0.45 + (k % 2) * 0.9]); lc.push(GOLD); ls.push(k / 8); }
-  const lightGeo = dots(lp, lc, ls);
-  const fp: number[][] = [], fc: T.Color[] = [], fs: number[] = [];
-  for (let k = 0; k < 40; k++) { const a = (k / 40) * TAU, r = k % 2 ? 1.3 : 0.8; fp.push([Math.cos(a) * r, Math.sin(a) * r, 0]); fc.push(GOLD.clone().lerp(new T.Color('#ff4d1a'), hash(k) * 0.8)); fs.push(k / 40); }
-  const fireGeo = dots(fp, fc, fs);
 
-  type Ele = { g: T.Group; n: Neon; deco: Neon; legs: T.Group[]; trunk: T.Group; fire: T.Points; i: number };
+  type Ele = { g: T.Group; n: Neon; legs: T.Group[]; trunk: T.Group; i: number; size: number };
   const herd: Ele[] = [];
   for (let i = 0; i < COUNT; i++) {
-    const n = new Neon(look, 0.06), deco = new Neon(look, 0.2), g = shape(body, n);
+    // The third is a calf, close behind its mother.
+    const calf = i === 2, n = new Neon(look, 0.07), g = shape(i === 0 ? tusker : plain, n);
     const legs = [[0.75, 0.45], [0.75, -0.45], [-0.75, 0.45], [-0.75, -0.45]].map(([x, z]) => { const l = shape(legGeo, n); l.position.set(x, 1, z); g.add(l); return l; });
     const trunk = shape(trunkGeo, n, 30); trunk.position.set(1.9, 1.5, 0); g.add(trunk);
-    g.add(shape(cloth, deco));
-    const lights = new T.Points(lightGeo, lightMat); lights.frustumCulled = false; g.add(lights);
-    g.scale.setScalar(SCALE); g.rotation.y = -0.18;
-    const fire = new T.Points(fireGeo, fireMat); fire.frustumCulled = false; group.add(fire);
-    group.add(g); herd.push({ g, n, deco, legs, trunk, fire, i });
+    g.rotation.y = -0.18; group.add(g); herd.push({ g, n, legs, trunk, i, size: SCALE * (calf ? 0.55 : 0.9 + hash(i + 2) * 0.2) });
   }
-  // An arch of lights over the procession, a thorana, and the street.
-  const ap: number[][] = [], ac: T.Color[] = [], as: number[] = [];
-  for (let k = 0; k < 90; k++) { const x = -34 + k * (68 / 89); ap.push([x, 13 - (x / 34) ** 2 * 7, Z - 6]); ac.push(k % 2 ? GOLD : WHITE); as.push(k / 30); }
-  const arch = new T.Points(dots(ap, ac, as), lightMat); arch.frustumCulled = false; group.add(arch);
-  const street = new T.LineSegments(new T.BufferGeometry().setFromPoints([new T.Vector3(-60, GROUND, Z + 2.5), new T.Vector3(60, GROUND, Z + 2.5), new T.Vector3(-60, GROUND, Z - 2.5), new T.Vector3(60, GROUND, Z - 2.5)]),
-    new T.LineBasicMaterial({ transparent: true, depthWrite: false, opacity: 0.6, blending: look.additive ? T.AdditiveBlending : T.NormalBlending }));
-  group.add(street);
+
+  // Peacocks: a body, a neck and a crest, and a tail of feathers that fans out, with an eye at each tip.
+  const FEATHERS = 17;
+  const birdGeo = merge([
+    [new T.SphereGeometry(0.5, 10, 8), 0, 1.15, 0, 0, 0, 0, 0.8, 1.1, 0.75],
+    [new T.CylinderGeometry(0.11, 0.2, 1, 8), 0.08, 1.95, 0, 0, 0, -0.12],
+    [new T.SphereGeometry(0.2, 8, 6), 0.16, 2.55, 0], [new T.ConeGeometry(0.07, 0.3, 5), 0.42, 2.52, 0, 0, 0, -Math.PI / 2],
+    ...[-0.3, 0, 0.3].map((a): Part => [new T.CylinderGeometry(0.015, 0.015, 0.4, 3), 0.16 + Math.sin(a) * 0.2, 2.9, 0, 0, 0, -a]),
+    ...[-0.18, 0.18].map((x): Part => [new T.CylinderGeometry(0.035, 0.035, 0.75, 4), x, 0.38, 0]),
+  ]);
+  const featherGeo = new T.CylinderGeometry(0.03, 0.09, 1, 4); featherGeo.translate(0, 0.5, 0);
+  const eyeMat = chaseMaterial(look.additive);
+  type Bird = { g: T.Group; body: Neon; tail: Neon; feathers: T.Group[]; eyes: T.BufferAttribute; side: number; open: number };
+  const birds: Bird[] = [-1, 1].map((side) => {
+    const body = new Neon(look, 0.12), tail = new Neon(look, 0.05), g = shape(birdGeo, body);
+    const fan = new T.Group(); fan.position.set(0, 1.2, -0.3); g.add(fan);
+    const feathers = Array.from({ length: FEATHERS }, () => { const f = shape(featherGeo, tail); fan.add(f); return f; });
+    const eyes = dots(feathers.map(() => [0, 0, 0]), feathers.map((_, k) => (k % 2 ? GOLD : WHITE)), feathers.map((_, k) => k / FEATHERS));
+    const pts = new T.Points(eyes, eyeMat); pts.frustumCulled = false; fan.add(pts);
+    group.add(g);
+    return { g, body, tail, feathers, eyes: eyes.attributes.position as T.BufferAttribute, side, open: 0 };
+  });
+
+  // Hills far behind, and the ground the herd walks on.
+  const hill: T.Vector3[] = [];
+  for (let k = 0; k <= 80; k++) { const x = -120 + k * 3; hill.push(new T.Vector3(x, GROUND + 7 + Math.sin(x * 0.05) * 4 + Math.sin(x * 0.13 + 1) * 2 + hash(k) * 0.8, -80)); }
+  const landMat = new T.LineBasicMaterial({ transparent: true, depthWrite: false, opacity: 0.6, blending: look.additive ? T.AdditiveBlending : T.NormalBlending });
+  group.add(new T.Line(new T.BufferGeometry().setFromPoints(hill), landMat));
+  group.add(new T.LineSegments(new T.BufferGeometry().setFromPoints([new T.Vector3(-90, GROUND, Z + 3), new T.Vector3(90, GROUND, Z + 3), new T.Vector3(-90, GROUND, Z - 4), new T.Vector3(90, GROUND, Z - 4)]), landMat));
+  const palmN = new Neon(look, 0.08), palms = [-1, 1].map((s) => { const p = palmTree(palmN, -s * 0.5); p.g.scale.setScalar(4.2); group.add(p.g); return p; });
   let walk = 0, last = 0;
 
   return {
     group,
-    frame({ p, t, kick, amp, hot, h }) {
+    frame({ p, t, kick, amp, hot, h, wide }) {
       const dt = Math.min(0.1, Math.max(0, t - last)); last = t;
-      walk += dt * (p.on ? 2.2 + p.build * 1.6 + hot * 2 : 1);
-      const bar = Math.floor(p.beat / 4), step = p.on ? p.beat * Math.PI : t * 2.4;
+      walk += dt * (p.on ? 2 + p.build * 1.4 + hot * 1.6 : 0.9);
+      const bar = Math.floor(p.beat / 4), step = p.on ? p.beat * Math.PI : t * 2.4, edge = Math.max(SPAN / 2, -Z * wide * 1.05);
       for (const e of herd) {
-        const x = (((e.i * GAP + walk) % SPAN) + SPAN) % SPAN - SPAN / 2;
-        e.g.position.set(x, GROUND + Math.abs(Math.sin(step)) * 0.12 * SCALE, Z);
+        const x = (((e.i * GAP + (e.i === 2 ? -GAP * 0.55 : 0) + walk) % SPAN) + SPAN) % SPAN - SPAN / 2, s = e.size;
+        // Spread over the width of the screen, and fade at the ends of the walk.
+        const fx = x * (edge * 2 / SPAN), fade = Math.min(1, (SPAN / 2 - Math.abs(x)) / 6);
+        e.g.scale.setScalar(s); e.g.position.set(fx, GROUND + Math.abs(Math.sin(step)) * 0.1 * s, Z + (e.i % 2) * 2);
         e.legs.forEach((l, k) => { l.rotation.z = Math.sin(step + (k === 0 || k === 3 ? 0 : Math.PI)) * 0.32; });
-        // The trunk sways with the bar and lifts high on the drop.
+        // The trunk swings with the bar and goes up on the drop, like a trumpet call.
         e.trunk.rotation.z = Math.sin(p.beat * Math.PI / 2 + e.i) * 0.2 + kick * 0.15 + hot * 1.5 + p.build * 0.35;
-        e.n.set(look.color(e.i + bar).clone().lerp(WHITE, 0.45), 0.5 + amp * 0.35 + kick * 0.25 + hot * 0.5);
-        e.deco.set(look.color(e.i + bar + 1), 0.7 + amp * 0.4 + kick * 0.4 + hot * 0.6);
-        e.fire.position.set(x - GAP / 2, GROUND + 3.2 + Math.abs(Math.sin(step + 1)) * 0.4, Z + 2);
-        e.fire.rotation.z = -(p.on ? p.beat * Math.PI / 2 : t * 3) * (1 + p.build) - hot * 4;
-        e.fire.scale.setScalar(1 + kick * 0.15 + hot * 0.6);
+        e.n.set(look.color(e.i + bar).clone().lerp(WHITE, look.additive ? 0.4 : 0), 0.5 + amp * 0.35 + kick * 0.25 + hot * 0.5, fade);
       }
-      lightMat.uniforms.beat.value = p.on ? p.beat : t * 2; lightMat.uniforms.glow.value = 0.6 + amp * 0.4 + hot * 0.5; lightMat.uniforms.size.value = (h / 720) * (180 + kick * 50);
-      fireMat.uniforms.beat.value = (p.on ? p.beat : t * 2) * 4; fireMat.uniforms.glow.value = 0.7 + amp * 0.3 + hot * 0.4; fireMat.uniforms.size.value = (h / 720) * (200 + kick * 80 + hot * 160);
-      (street.material as T.LineBasicMaterial).color.copy(look.color(bar)).multiplyScalar(look.additive ? 0.4 : 1);
+      for (const b of birds) {
+        // The tail is folded at rest, rises through the build and opens wide on the drop, with a shiver.
+        const want = Math.min(1, (p.on ? 0.15 + amp * 0.2 : 0.1) + p.build * 0.6 + hot * 1.2);
+        b.open += (want - b.open) * Math.min(1, dt * 4);
+        const o = b.open, spread = 0.35 + o * 2.85, tilt = (1 - o) * 2.1, shiver = Math.sin(t * 22) * 0.025 * o * (hot + p.build);
+        b.g.position.set(b.side * Math.max(8, 15 * wide * 0.55), GROUND + 1.6, -15); b.g.scale.set((b.side > 0 ? -1 : 1) * 2.3, 2.3, 2.3);
+        b.feathers.forEach((f, k) => {
+          const u = k / (FEATHERS - 1) - 0.5, a = u * spread + tilt + shiver * (k % 2 ? 1 : -1), len = 1.6 + o * (1.5 - Math.abs(u) * 1.2);
+          f.rotation.z = a; f.scale.set(1, len, 1);
+          b.eyes.setXYZ(k, -Math.sin(a) * len, Math.cos(a) * len, 0.02);
+        });
+        b.eyes.needsUpdate = true;
+        b.body.set(look.color(bar + 3), 0.6 + amp * 0.3 + kick * 0.3 + hot * 0.4);
+        b.tail.set(look.color(bar + 2), 0.45 + amp * 0.3 + o * 0.4 + kick * 0.2);
+      }
+      eyeMat.uniforms.beat.value = p.on ? p.beat : t * 2; eyeMat.uniforms.glow.value = 0.4 + birds[0].open * 0.6 + hot * 0.4; eyeMat.uniforms.size.value = (h / 720) * (200 + kick * 60);
+      palms.forEach((pl, k) => {
+        const s = k ? 1 : -1; pl.g.position.set(s * Math.max(16, 24 * wide * 0.85), GROUND, -24);
+        pl.crown.rotation.set(Math.sin(t * 1.1 + k) * 0.08, 0, Math.sin(t * 1.3 + k) * 0.1 + kick * 0.05);
+      });
+      palmN.set(look.color(bar + 1), 0.45 + amp * 0.3 + kick * 0.2 + hot * 0.4);
+      landMat.color.copy(look.color(bar)).multiplyScalar(look.additive ? 0.4 + hot * 0.3 : 1);
+    },
+  };
+}
+
+/* ---------- surf ---------- */
+
+/** Waves rolling in to a south-coast beach at sunset, surfers riding them, and stilt fishermen out in the water. */
+export function surf(look: Look): LankaScene {
+  const group = new T.Group(), GROUND = -8, ROWS = 36, COLS = 90, FAR = 120;
+  const blending = look.additive ? T.AdditiveBlending : T.NormalBlending;
+  let swell = 0.8, phase = 0, half = 70;
+  const sea = (x: number, z: number) => {
+    const d = Math.min(1, -z / 26);
+    return GROUND + swell * d * (Math.sin(z * 0.2 + phase + x * 0.035) * 1.1 + Math.sin(x * 0.08 - z * 0.07 + phase * 0.6) * 0.45);
+  };
+
+  // The sea: lines across the screen whose points rise and fall each frame.
+  const pos = new Float32Array(ROWS * (COLS - 1) * 6), seaGeo = new T.BufferGeometry();
+  seaGeo.setAttribute('position', new T.BufferAttribute(pos, 3));
+  const seaMat = new T.LineBasicMaterial({ transparent: true, depthWrite: false, blending });
+  const water = new T.LineSegments(seaGeo, seaMat); water.frustumCulled = false; group.add(water);
+  const rowZ = Array.from({ length: ROWS }, (_, r) => -4 - (r / (ROWS - 1)) ** 1.3 * FAR);
+
+  // A sunset made of bars, with gaps that widen near the sea.
+  const R = 30, bars: Part[] = []; let y = R;
+  while (y > -R * 0.3) {
+    const low = Math.max(0, R * 0.4 - y), hh = low ? Math.max(0.5, 2 - low * 0.12) : 2.2, yc = y - hh / 2, w = 2 * Math.sqrt(Math.max(0, R * R - yc * yc));
+    if (w > 0.5) bars.push([new T.PlaneGeometry(w, hh), 0, yc, 0]);
+    y -= hh + (low ? 0.35 + low * 0.1 : 0);
+  }
+  const sunGeo = merge(bars), sp = sunGeo.attributes.position, sc = new Float32Array(sp.count * 3);
+  const c0 = look.color(0).clone(), c1 = look.color(2).clone(), c = new T.Color();
+  for (let i = 0; i < sp.count; i++) { c.copy(c0).lerp(c1, Math.min(1, Math.max(0, (R - sp.getY(i)) / (R * 1.3)))); sc.set([c.r, c.g, c.b], i * 3); }
+  sunGeo.setAttribute('color', new T.BufferAttribute(sc, 3));
+  const sunMat = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, fog: false, blending, opacity: 0.8 });
+  const sun = new T.Mesh(sunGeo, sunMat); sun.position.set(0, GROUND - 2, -FAR); group.add(sun);
+
+  // Surfers: a board and a crouched rider, the same shape for all, each with its own colour.
+  const riderGeo = merge([
+    [new T.SphereGeometry(1, 12, 6), 0, 0, 0, 0, 0, 0, 1.4, 0.06, 0.34],
+    ...[-1, 1].map((s): Part => [new T.CylinderGeometry(0.07, 0.08, 0.95, 5), s * 0.38, 0.45, 0, 0, 0, s * 0.42]),
+    [new T.CylinderGeometry(0.14, 0.11, 0.85, 6), 0.05, 1.25, 0, 0, 0, -0.25],
+    [new T.SphereGeometry(0.19, 8, 6), 0.18, 1.85, 0],
+    [new T.BoxGeometry(1.9, 0.08, 0.08), 0, 1.45, 0, 0, 0, -0.32],
+  ]);
+  type Rider = { g: T.Group; n: Neon; i: number; z: number };
+  const riders: Rider[] = [0, 1, 2].map((i) => { const n = new Neon(look, 0.15), g = shape(riderGeo, n); g.scale.setScalar(1.7); group.add(g); return { g, n, i, z: -15 - i * 10 }; });
+
+  // Stilt fishermen: a pole in the water, a crossbar, a man sitting on it and his rod.
+  const stiltGeo = merge([
+    [new T.CylinderGeometry(0.06, 0.08, 4.4, 5), 0, 2.2, 0], [new T.BoxGeometry(0.9, 0.07, 0.07), 0, 3.2, 0], [new T.CylinderGeometry(0.03, 0.03, 0.9, 4), 0.25, 3.6, 0, 0, 0, 0.5],
+    [new T.CylinderGeometry(0.15, 0.17, 0.7, 6), 0, 3.6, 0, 0, 0, -0.15], [new T.SphereGeometry(0.15, 8, 6), 0.05, 4.1, 0], [new T.ConeGeometry(0.3, 0.18, 8), 0.05, 4.27, 0],
+    [new T.CylinderGeometry(0.015, 0.02, 3, 3), 1.2, 4.2, 0, 0, 0, -1.05],
+  ]);
+  const stiltN = new Neon(look, 0.1);
+  const stilts = [[-26, -46], [-19, -52], [-11, -58], [24, -50]].map(([x, z]) => { const g = shape(stiltGeo, stiltN); g.scale.setScalar(1.6); g.position.set(x, GROUND - 1.5, z); group.add(g); return g; });
+  const palmN = new Neon(look, 0.08), palms = [-1, 1].map((s) => { const p = palmTree(palmN, -s * 0.7); p.g.scale.setScalar(4.4); group.add(p.g); return p; });
+
+  return {
+    group,
+    frame({ p, t, kick, amp, hot, travel, age, wide }) {
+      const bar = Math.floor(p.beat / 4);
+      // Bigger waves with the music, bigger still through the build and after the drop.
+      swell += ((p.on ? 0.7 + amp * 1.1 : 0.6) + p.build * 1.4 + hot * 1.8 - swell) * 0.05;
+      phase = travel * 0.2; half = Math.max(70, -rowZ[ROWS - 1] * wide * 1.1);
+      let k = 0;
+      for (const z of rowZ) {
+        const xs = half * Math.max(0.3, -z / FAR) + 8;
+        let px = -xs, py = sea(px, z);
+        for (let j = 1; j < COLS; j++) { const x = -xs + (2 * xs * j) / (COLS - 1), y = sea(x, z); pos.set([px, py, z, x, y, z], k); k += 6; px = x; py = y; }
+      }
+      seaGeo.attributes.position.needsUpdate = true;
+      seaMat.color.copy(look.color(bar + 3)).multiplyScalar(look.additive ? 0.55 + amp * 0.3 + kick * 0.25 + hot * 0.4 : 1);
+
+      sun.scale.setScalar(1 + kick * 0.025 + hot * 0.08 + p.build * 0.05); sun.position.y = GROUND - 3 + Math.sin(t * 0.1) * 0.6;
+      sunMat.opacity = look.additive ? 0.8 + amp * 0.15 + hot * 0.2 : 0.9;
+
+      // A jump and a full turn on the drop; otherwise they carve left and right on the beat.
+      const jump = age < 1.6 ? Math.sin((age / 1.6) * Math.PI) : 0, spin = age < 1.6 ? (age / 1.6) * TAU : 0;
+      for (const r of riders) {
+        const range = -r.z * wide * 0.55, x = Math.sin(t * 0.23 + r.i * 2.1) * range + Math.sin(p.beat * Math.PI / 4 + r.i) * 1.5;
+        const y = sea(x, r.z), dx = (sea(x + 0.5, r.z) - y) / 0.5, dz = (sea(x, r.z + 0.5) - y) / 0.5;
+        r.g.position.set(x, y + 0.1 + jump * (3 + r.i), r.z);
+        r.g.rotation.set(Math.atan(dz) * 0.8, 0.3 * Math.cos(t * 0.23 + r.i * 2.1) + spin * (r.i % 2 ? -1 : 1), Math.atan(dx) + Math.sin(p.beat * Math.PI / 2 + r.i) * 0.12 * (0.4 + amp));
+        r.n.set(look.color(r.i + bar), 0.65 + amp * 0.35 + kick * 0.3 + hot * 0.5);
+      }
+      stilts.forEach((g, i) => { g.rotation.z = Math.sin(t * 0.7 + i) * 0.02; });
+      stiltN.set(look.color(bar + 1).clone().lerp(WHITE, look.additive ? 0.3 : 0), 0.4 + amp * 0.2 + kick * 0.15 + hot * 0.3);
+      palms.forEach((pl, k) => {
+        const s = k ? 1 : -1; pl.g.position.set(s * Math.max(15, 20 * wide * 0.85), GROUND - 0.5, -18);
+        pl.crown.rotation.set(Math.sin(t * 1.1 + k) * 0.08, 0, Math.sin(t * 1.3 + k) * 0.12 + kick * 0.06);
+      });
+      palmN.set(look.color(bar + 2), 0.45 + amp * 0.3 + kick * 0.2 + hot * 0.4);
     },
   };
 }

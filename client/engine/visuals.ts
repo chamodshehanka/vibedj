@@ -7,7 +7,7 @@
 import * as T from 'three';
 import type { Theme } from './themes';
 import { DEFAULT_AUTO, VISUALS, type VisualChoice, type VisualName } from './visual-names';
-import { landmarks, lanterns, perahera, type LankaScene } from './lanka';
+import { landmarks, surf, wildlife, type LankaScene } from './lanka';
 
 export { VISUALS, type VisualChoice, type VisualName } from './visual-names';
 
@@ -48,6 +48,9 @@ export class Visuals {
   private slow = 0;
   private w = 1;
   private h = 1;
+  /** The camera's height of view in degrees with nothing moving it, and how far it sees sideways one unit away. */
+  private fov = 60;
+  private wide = Math.tan(Math.PI / 6) * 16 / 9;
 
   private beams: { mesh: T.Mesh; mat: T.ShaderMaterial; side: number; i: number }[] = [];
   private rings!: T.InstancedMesh;
@@ -60,7 +63,7 @@ export class Visuals {
   private scenes: VisualName[];
   /** Scenes this theme can show at all: "symbols" needs images from the theme. */
   private can: VisualName[];
-  private lanka: Record<'lanterns' | 'landmarks' | 'perahera', LankaScene>;
+  private lanka: Record<'landmarks' | 'wildlife' | 'surf', LankaScene>;
   private signs: { s: T.Sprite; ratio: number }[] = [];
   private burst!: T.Points;
   private burstMat!: T.ShaderMaterial;
@@ -80,7 +83,7 @@ export class Visuals {
     for (const n of VISUALS) { this.groups[n] = new T.Group(); this.world.add(this.groups[n]); }
     this.makeLasers(); this.makeTunnel(); this.makeCore(); this.makeCity(); this.makeSymbols(theme.symbols || []); this.makeDrop(theme);
     const look = { color: (i: number) => this.color(i), additive: this.additive };
-    this.lanka = { lanterns: lanterns(look), landmarks: landmarks(look), perahera: perahera(look) };
+    this.lanka = { landmarks: landmarks(look), wildlife: wildlife(look), surf: surf(look) };
     for (const [n, s] of Object.entries(this.lanka)) this.groups[n as VisualName].add(s.group);
     this.world.add(this.cam);
   }
@@ -196,7 +199,12 @@ export class Visuals {
     this.flash.position.z = -1; this.flash.renderOrder = 10; this.cam.add(this.flash);
   }
 
-  size(w: number, h: number) { this.w = w; this.h = h; this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); this.gl.setPixelRatio(Math.min(devicePixelRatio || 1, 1.25) * this.quality); this.gl.setSize(w, h, false); }
+  size(w: number, h: number) {
+    // Up to 16:9 the camera sees 60 degrees high. A wider screen, like a 40 by 12 foot LED wall, sees further to the
+    // sides but less high, so the scenes fill it without stretching at the edges and without empty bands at the sides.
+    const a = w / h, std = 16 / 9, side = Math.tan(Math.PI / 6) * std * (a > std ? Math.sqrt(a / std) : a / std);
+    this.fov = a > std ? 2 * Math.atan(side / a) * 180 / Math.PI : 60; this.wide = Math.tan(this.fov * Math.PI / 360) * a;
+    this.w = w; this.h = h; this.cam.aspect = a; this.cam.updateProjectionMatrix(); this.gl.setPixelRatio(Math.min(devicePixelRatio || 1, 1.25) * this.quality); this.gl.setSize(w, h, false); }
 
   /** Fire the drop. Calls closer than 4 seconds apart are ignored, which also limits flashing. */
   drop(): boolean {
@@ -216,7 +224,7 @@ export class Visuals {
     if (!off) this[this.scene](p, t * calm, kick, amp, hot);
 
     // Camera: a slow sway, a push on each kick, closing in through the build, thrown back by the drop.
-    const fov = 60 - kick * 2.5 - p.build * 16 + Math.exp(-age * 2.2) * 26 * calm;
+    const fov = this.fov * (1 + (-kick * 2.5 - p.build * 16 + Math.exp(-age * 2.2) * 26 * calm) / 60);
     if (Math.abs(this.cam.fov - fov) > 0.01) { this.cam.fov = fov; this.cam.updateProjectionMatrix(); }
     const shake = (p.build * p.build * 0.14 + Math.exp(-age * 3) * 0.5) * calm;
     this.cam.position.set(Math.sin(t * 0.21) * 1.2 * calm + (hash(Math.floor(t * 30)) - 0.5) * shake, Math.sin(t * 0.17) * 0.5 * calm + (hash(Math.floor(t * 30) + 7) - 0.5) * shake, 0);
@@ -282,9 +290,10 @@ export class Visuals {
     this.groups.city.rotation.z = Math.sin(t * 0.2) * 0.02;
   }
 
-  private lanterns(p: Pulse, t: number, kick: number, amp: number, hot: number) { this.lanka.lanterns.frame({ p, t, kick, amp, hot, travel: this.travel, h: this.h }); }
-  private landmarks(p: Pulse, t: number, kick: number, amp: number, hot: number) { this.lanka.landmarks.frame({ p, t, kick, amp, hot, travel: this.travel, h: this.h }); }
-  private perahera(p: Pulse, t: number, kick: number, amp: number, hot: number) { this.lanka.perahera.frame({ p, t, kick, amp, hot, travel: this.travel, h: this.h }); }
+  private beat(p: Pulse, t: number, kick: number, amp: number, hot: number) { return { p, t, kick, amp, hot, travel: this.travel, age: this.still ? 1e9 : this.time - this.dropAt, h: this.h, wide: this.wide }; }
+  private landmarks(p: Pulse, t: number, kick: number, amp: number, hot: number) { this.lanka.landmarks.frame(this.beat(p, t, kick, amp, hot)); }
+  private wildlife(p: Pulse, t: number, kick: number, amp: number, hot: number) { this.lanka.wildlife.frame(this.beat(p, t, kick, amp, hot)); }
+  private surf(p: Pulse, t: number, kick: number, amp: number, hot: number) { this.lanka.surf.frame(this.beat(p, t, kick, amp, hot)); }
 
   /** Draws fewer pixels when the laptop cannot keep up, down to half, so the beat never stutters. */
   private adapt(dt: number) {
