@@ -28,8 +28,17 @@ func TestThemes(t *testing.T) {
 	w = do(s, "GET", "/api/themes", "localhost:4242", "", false)
 	var list []struct{ ID, Name string }
 	json.Unmarshal(w.Body.Bytes(), &list)
-	if len(list) != len(theme.Builtin)+2 {
-		t.Fatalf("want the built-in themes + 2 files, got %v", list)
+	// devfest-lk extends devfest, so the plain devfest theme is left out of the menu.
+	if len(list) != len(theme.Builtin)-1+2 {
+		t.Fatalf("want the built-in themes but devfest, + 2 files, got %v", list)
+	}
+	for _, x := range list {
+		if x.ID == "devfest" {
+			t.Fatal("devfest listed next to the file that extends it")
+		}
+	}
+	if !theme.Exists("lanka") || theme.Load("lanka").ID != "devfest" {
+		t.Fatal("the old lanka theme should load as devfest")
 	}
 	if w := do(s, "POST", "/api/theme", "localhost:4242", `{"id":"nope"}`, true); w.Code != 400 {
 		t.Fatal("unknown theme accepted", w.Code)

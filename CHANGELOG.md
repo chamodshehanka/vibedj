@@ -8,6 +8,7 @@ VibeDJ uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. Before
 - A settings drawer behind a cogwheel holds the set, loudness, headphones, AI, host remote, keys and theme, so the footer fits on one or two rows at any width.
 - A new `food` stage visual: a sushi bar with plates of nigiri, maki and salad on conveyor belts, chopsticks on the beat and salad bowls that toss their leaves on the drop. The stage screen's keys are now `1` to `9` for visuals, `0` auto and `O` off.
 - Galle lighthouse in the landmarks scene has a pointed roof instead of a dome, so nothing on the stage screen looks like a religious building.
+- The Sri Lanka theme is folded into the DevFest themes, which show the Sri Lankan visuals and the sushi bar; a config that names `lanka` gets `devfest`. The theme menu no longer lists a built-in theme next to a theme file that customises it, so DevFest appears once.
 - A stage screen left open from an older version reloads itself when the console is newer.
 - `screen: clear` in the prompt box clears the message again, instead of showing the word "clear".
 
