@@ -5,7 +5,8 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import * as AU from './audio';
 import { clean, RULES, findDrops, digits } from './brain';
 import { loudness, trimFor } from './analysis';
-import { bus, lasts } from './bus';
+import { bus, lasts, type LyricStyle, type LyricsView } from './bus';
+import { findMatches, lineAt, nextAfter, type LyricLine, type LyricMatch, type Lyrics } from './lyrics';
 import { THEMES, applyCss, current } from './themes';
 import type { CrowdPoll, StageMsg } from './stage-feed';
 import { DEFAULT_AUTO, VISUALS, isVisual, type VisualChoice, type VisualName } from './visual-names';
@@ -139,7 +140,7 @@ function sync(k: Deck, bars?: boolean): boolean {
 async function autoMix() {
   await awake();
   if (pilot.state === 'on') pilot.pause('You started Auto mix, so autopilot is paused. The music keeps playing.');
-  if (plan) stopPlan();
+  if (plan) stopPlan(); cancelLyric();
   if (S.auto) { endAuto('stopped', 'You have every control.'); say('Auto mix stopped. You have every control.'); dirty = true; return; }
   const from = S.a.on && !S.b.on ? S.a : S.b.on && !S.a.on ? S.b : S.xf <= 0.5 ? S.a : S.b, to = from === S.a ? S.b : S.a;
   if (!from.on) await setOn(from, true);
@@ -156,6 +157,7 @@ async function autoMix() {
 const autoName = (id: string) => ({ 'a.low': 'la', 'b.low': 'lb' } as Record<string, string>)[id] || id;
 /** The DJ touched a control: take it back from the running plan or auto mix. */
 const grab = (id: string) => {
+  if (lyrArm && lyrArm.phase === 'mixing') { if (id === 'xf') lyrArm.ownXf = false; if (id === lyrArm.from.d + '.low') lyrArm.ownLowF = false; if (id === lyrArm.to.d + '.low') lyrArm.ownLowT = false; }
   if (plan) { plan.taken.add(id); ramps.delete(id as ControlKey); }
   if (S.auto && S.auto.own.delete(autoName(id)) && !S.auto.own.size) { endAuto('stopped', 'You have every control.'); say('You have every control.'); }
 };
@@ -183,7 +185,7 @@ function stopPlan(msg?: string, stage: 'done' | 'stopped' = 'stopped') {
   plan = null; ramps.clear(); showPlan(); if (msg) say(msg); dirty = true; }
 async function arm(p: Plan, job = 0, byPilot = false) {
   if (!byPilot && pilot.state === 'on') pilot.pause('A move from someone else took over, so autopilot is paused. The music keeps playing.');
-  if (S.auto) endAuto('stopped', 'A new plan took over.'); if (plan) stopPlan(undefined, 'stopped'); ramps.clear(); planJob = job;
+  if (S.auto) endAuto('stopped', 'A new plan took over.'); if (plan) stopPlan(undefined, 'stopped'); cancelLyric(); ramps.clear(); planJob = job;
   bus.update(job, { stage: p.steps.length ? 'ready' : 'done', say: p.say, steps: p.steps, beats: lasts(p.steps), go: () => void go(true), stop: () => stopPlan('Stopped. You have every control.') });
   plan = p.steps.length ? { ...p, i: 0, beat: 0, run: false, taken: new Set(), bpm: 120, ct: 0 } : null; showPlan();
   if (plan && !plan.wait) await go(false);
@@ -434,10 +436,11 @@ async function load(k: Deck, file: AudioFile | undefined, from?: LibrarySong, sa
     if (!a) { bus.toast({ id: tid, kind: 'busy', title: file.name, text: 'Finding the beat and the drops. You can keep mixing.' }); say('Finding the beat in ' + file.name + '. You can keep mixing.'); a = await analyse(L, R, sr); if (a.error) throw Error(a.error); }
     if (mine !== loading[k.d]) return false; if (k.on) { busyDeck(k); return false; } // Another song was asked for meanwhile, or the deck started playing.
     if (S.auto && (S.auto.from === k || S.auto.to === k)) endAuto('stopped', 'A new song was loaded.'); if (plan) stopPlan();
+    if (lyrArm && (lyrArm.from === k || lyrArm.to === k)) cancelLyric('A new song was loaded, so the lyric drop is off.');
     const known = from && from.bpm && Math.abs(from.bpm / a.beat.bpm - 1) < 0.2 ? from.bpm : a.beat.bpm;
     if (AU.chan[k.d]) send(k, { free: true }); // Let the old song go before handing over the new one.
     adopt(k, { L: a.L, R: a.R, len, sr, bpm: known, first: a.beat.first, wrap: false, map: a.map, drops: a.drops, sure: a.beat.sure }, file.name.replace(/\.[^.]+$/, ''));
-    k.libId = from ? from.id : null; k.prompt = from && from.tags && from.tags.length ? from.tags : undefined;
+    k.libId = from ? from.id : null; k.prompt = from && from.tags && from.tags.length ? from.tags : undefined; void lyricsFor(k);
     if (from && LOCAL) {
       api('/api/meta', { id: from.id, bpm: known, duration }).catch(() => {});
       if (!a.cached) api('/api/analysis/' + encodeURIComponent(from.id), { bpm: a.beat.bpm, first: a.beat.first, sure: a.beat.sure, drops: a.drops, loud: a.loud, map: packMap(a.map) }).catch(() => {});
@@ -840,6 +843,7 @@ addEventListener('keydown', (e) => {
   if (c === 'Enter') { e.preventDefault(); void autoMix(); return; }
   if (c === 'Escape' && !$('lib').hidden) { toggleLib(false); return; }
   if (c === 'Escape' && asking) { cancelAsk(); return; }
+  if (c === 'Escape' && lyrArm) { cancelLyric('Lyric drop cancelled. You have every control.'); return; }
   if (c === 'Escape' && pilot.state === 'on') { takeOver(); return; }
   if (c === 'Escape' && S.auto) { void autoMix(); return; }
   if (c === 'Escape' && plan) { stopPlan('Stopped. You have every control.'); return; }
@@ -1158,14 +1162,14 @@ async function pilotDo(action: string, name?: string, section?: string, played: 
         lastSong = null; hows.clear(); postRehearsal();
       }
       crowdRules.reset(); lastVoteAt = played.length; bus.drop('carry');
-      pilot.start(set, at, played); pilotFile = pilot.rehearse ? '' : n; dog.reset(); void loadBackup(set); void onBattery();
+      cancelLyric(); pilot.start(set, at, played); pilotFile = pilot.rehearse ? '' : n; dog.reset(); void loadBackup(set); void onBattery();
       bus.toast({ id: 'pilot', kind: 'ok', title: 'Autopilot is playing ' + (set.name || n), text: 'Touch any control to take it back. Esc takes over, and the music keeps playing.' });
       return { ok: true, msg: AU.ctx && AU.ctx.state !== 'running' ? 'Started, but the browser is holding the sound back: click the console once.' : 'Autopilot is playing ' + (set.name || n) + '.' };
     }
     case 'pause': pilot.pause(); return { ok: true, msg: 'Paused. The music keeps playing.' };
     case 'speech': return speechPause();
     case 'resume-music': return speechResume();
-    case 'resume': if (speech) return speechResume(); pilot.resume(); return { ok: pilot.state === 'on', msg: pilot.state === 'on' ? 'Autopilot is back on.' : 'Autopilot is not running. Start a set first.' };
+    case 'resume': if (speech) return speechResume(); cancelLyric(); pilot.resume(); return { ok: pilot.state === 'on', msg: pilot.state === 'on' ? 'Autopilot is back on.' : 'Autopilot is not running. Start a set first.' };
     case 'next': if (pilot.state !== 'on') return { ok: false, msg: 'Autopilot is not on.' }; pilot.skip(); return { ok: true, msg: 'Mixing into the next song soon.' };
     case 'section': return section && pilot.section(section) ? { ok: true, msg: 'Starting ' + section + ' at the next phrase.' } : { ok: false, msg: 'No section with that id in this set.' };
     case 'stop': pilot.stop(); AU.setBackup(null); try { localStorage.removeItem('vibedj.progress'); } catch { /* storage blocked */ } if (LOCAL) api('/api/autopilot/progress', { file: '', at: 0 }).catch(() => {}); return { ok: true, msg: 'Autopilot is off. The music keeps playing.' };
@@ -1469,6 +1473,138 @@ if (stage) stage.onmessage = (e: MessageEvent<StageMsg>) => {
     const u = new URL(location.href); u.searchParams.delete('theme'); location.replace(u.href);
   });
 }
+/* ---------- lyric match ---------- */
+// Both decks' timed lyrics, the phrases they share, and a drop that waits for the playing song to reach its line,
+// then starts the other song at the same line, so the words carry on from one song into the next.
+interface DeckLyrics { state: 'off' | 'loading' | 'ready' | 'none'; source?: 'file' | 'lrclib'; why?: string; lines: LyricLine[]; id: string | null }
+interface LyricArm {
+  from: Deck; to: Deck; phrase: string; style: LyricStyle;
+  /** The line's time in each song, and how long before it the other song starts, in seconds of real time. */
+  aT: number; bT: number; lead: number;
+  phase: 'armed' | 'mixing'; inSecs: number; t0: number; end: number; xf0: number; ownXf: boolean; ownLowF: boolean; ownLowT: boolean; swapped: boolean;
+}
+const lyr: Record<DeckId, DeckLyrics> = { a: { state: 'off', lines: [], id: null }, b: { state: 'off', lines: [], id: null } };
+let lyrMatches: LyricMatch[] = [], lyrArm: LyricArm | null = null, lyrStyle: LyricStyle = 'cut', lyrNudge = 0, lastLyrics = 0, lyrSent = '';
+try { lyrStyle = localStorage.getItem('vibedj.lyricstyle') === 'blend' ? 'blend' : 'cut'; lyrNudge = clamp(+(localStorage.getItem('vibedj.lyricnudge') || 0) || 0, -0.5, 0.5); } catch { /* storage blocked */ }
+/** A cut starts the next song this long before its line, so the first word is never clipped. */
+const CUT_LEAD = 0.12;
+const rate = (k: Deck) => 1 + k.tempo / 100;
+/** A next song's line moved sooner starts that much earlier too, so its first word is still not clipped. */
+const leadFor = (style: LyricStyle, f: Deck) => (style === 'cut' ? CUT_LEAD + Math.max(0, -lyrNudge) : 4 * 60 / bpm(f));
+/** The next song's speed once the drop is set: matched to the playing song for a blend, its own for a cut. */
+function rateFor(f: Deck, t: Deck, style: LyricStyle) {
+  if (style === 'cut') return 1;
+  let best = 99; for (const m of [1, 2, 0.5]) { const x = (bpm(f) * m / t.song.bpm - 1) * 100; if (Math.abs(x) < Math.abs(best)) best = x; }
+  return 1 + clamp(best, -8, 8) / 100;
+}
+/** The style a drop between these decks really gets: a blend needs tempos within 8%. */
+const styleFor = (f: Deck, t: Deck): LyricStyle => (lyrStyle === 'blend' && closeTempo(f, t) ? 'blend' : 'cut');
+/** Close enough in tempo for a blend, at the same, double or half speed. */
+const closeTempo = (f: Deck, t: Deck) => [1, 2, 0.5].some((m) => Math.abs(bpm(f) * m / t.song.bpm - 1) <= 0.08);
+async function lyricsFor(k: Deck) {
+  const L = lyr[k.d], id = k.libId ?? null;
+  Object.assign(L, { id, lines: [], source: undefined, why: id ? undefined : 'Load songs from the library to use their lyrics.', state: id && LOCAL ? 'loading' : 'off' });
+  rematch();
+  if (!id || !LOCAL) return;
+  try {
+    const r = await api<Lyrics>('/api/lyrics/' + encodeURIComponent(id) + '?d=' + dur(k).toFixed(1)); if (L.id !== id) return; // The length picks the right version.
+    L.lines = r.lines || []; L.source = r.source === 'none' ? undefined : r.source; L.why = r.why; L.state = L.lines.some((l) => l.text) ? 'ready' : 'none';
+  } catch { if (L.id !== id) return; L.state = 'none'; L.why = 'VibeDJ could not get the lyrics.'; }
+  rematch();
+}
+function rematch() { lyrMatches = lyr.a.state === 'ready' && lyr.b.state === 'ready' ? findMatches(lyr.a.lines, lyr.b.lines) : []; publishLyrics(true); }
+/** Where the drop would happen now: the playing song's next time on the line, and the other song's first time
+ *  on it with enough song before it for the lead in. */
+function lyricWhen(m: LyricMatch, f: Deck, style: LyricStyle) {
+  const t = S[other(f.d)], ld = leadFor(style, f), pos = fresh(f), rt = rateFor(f, t, style);
+  const at = nextAfter(f.d === 'a' ? m.a : m.b, pos + (ld + 0.4) * rate(f));
+  const to = (t.d === 'a' ? m.a : m.b).find((x) => x >= (ld + lyrNudge) * rt) ?? null;
+  return { at, to, inSecs: at === null ? null : (at - pos) / rate(f) - ld };
+}
+function armLyric(i: number) {
+  const m = lyrMatches[i], f = lead();
+  if (!m) return; if (!f) { say('Play the song you want to leave first, then pick the line.'); return; }
+  const t = S[other(f.d)], D = f.d.toUpperCase(), E = t.d.toUpperCase();
+  if (!t.ready || lyr[t.d].state !== 'ready') { say('Load the next song onto deck ' + E + ' first.'); return; }
+  const style = styleFor(f, t);
+  if (style !== lyrStyle) say('The tempos are more than 8% apart, so this one is a cut, not a blend.');
+  if (pilot.state === 'on') pilot.pause('You set up a lyric drop, so autopilot is paused. The music keeps playing.');
+  if (S.auto) endAuto('stopped', 'A lyric drop took over.'); if (plan) stopPlan();
+  if (t.on) { t.on = false; send(t, { on: false }); }
+  if (t.loop) setLoop(t, false);
+  if (style === 'blend') sync(t); else { t.synced = false; setTempo(t, 0); }
+  const w = lyricWhen(m, f, style);
+  if (w.at === null || w.to === null) { say(w.at === null ? 'Deck ' + D + ' does not sing "' + m.phrase + '" again.' : 'Deck ' + E + ' sings "' + m.phrase + '" too early to lead in.'); publishLyrics(true); return; }
+  const ld = leadFor(style, f); let bT = w.to;
+  if (style === 'blend' && Math.abs(bpm(f) / bpm(t) - 1) < 0.01) {
+    // Lyric times are only roughly on the beat. If moving the other song's line by up to a quarter beat lines the
+    // two beats up, do that, so the lead in does not clash.
+    const ph = (x: number, k: Deck) => (((x - k.song.first) * k.song.bpm / 60) % 1 + 1) % 1;
+    let d = ph(w.at, f) - ph(bT, t); if (d > 0.5) d -= 1; if (d < -0.5) d += 1;
+    if (Math.abs(d) <= 0.25) bT = Math.max(0, bT + d * 60 / t.song.bpm);
+  }
+  seek(t, Math.max(0, bT - (ld + lyrNudge) * rate(t))); // Ready and waiting at the right place.
+  lyrArm = { from: f, to: t, phrase: m.phrase, style, aT: w.at, bT, lead: ld, phase: 'armed', inSecs: w.inSecs ?? 0, t0: 0, end: 0, xf0: S.xf, ownXf: true, ownLowF: true, ownLowT: true, swapped: false };
+  say('Lyric drop set: deck ' + E + ' comes in on "' + m.phrase + '" in ' + Math.round(w.inSecs ?? 0) + ' seconds. Esc cancels.');
+  publishLyrics(true); dirty = true;
+}
+function cancelLyric(words?: string) {
+  const L = lyrArm; if (!L) return; lyrArm = null;
+  // A blend that has started cut the next song's bass; give it back. The crossfader stays where it is.
+  if (L.phase === 'mixing' && L.style === 'blend' && !L.swapped && L.ownLowT) { L.to.low = 0.5; AU.apply(S); }
+  if (words) say(words); publishLyrics(true); dirty = true;
+}
+/** Runs on every logic tick while a drop is set: waits for the line, then hands over to the other song. */
+function lyricStep() {
+  const L = lyrArm; if (!L) return; const f = L.from, t = L.to;
+  if (L.phase === 'armed') {
+    if (!f.on) { cancelLyric('Deck ' + f.d.toUpperCase() + ' stopped, so the lyric drop is off.'); return; }
+    f.pos = fresh(f); const wait = (L.aT - f.pos) / rate(f) - L.lead;
+    if (wait < -0.3) { cancelLyric('Deck ' + f.d.toUpperCase() + ' went past the line, so the lyric drop is off.'); return; }
+    L.inSecs = Math.max(0, wait); if (wait > 0.012) return;
+    // Where the other song has to be at this instant for its line to land with this one's, early or late tick included.
+    const start = Math.max(0, L.bT - (L.lead + wait + lyrNudge) * rate(t));
+    t.on = true; send(t, { on: true }); t.pos = start; t.seq++; send(t, { seek: start, seq: t.seq, t: clock() });
+    t.vol = Math.max(t.vol, 0.85); L.phase = 'mixing'; L.t0 = clock(); L.xf0 = S.xf;
+    if (L.style === 'cut') { S.xf = t.d === 'b' ? 1 : 0; L.end = L.t0 + 0.4; }
+    else { t.low = 0; L.xf0 = S.xf = f.d === 'a' ? 0 : 1; L.end = L.t0 + L.lead + 8 * 60 / bpm(f); } // The next song fades in from silent.
+    AU.apply(S); publishLyrics(true); dirty = true; return;
+  }
+  const e = clock() - L.t0;
+  if (L.style === 'blend') {
+    const u = clamp(e / L.lead), s = u * u * (3 - 2 * u);
+    if (L.ownXf) S.xf = L.xf0 + ((t.d === 'b' ? 1 : 0) - L.xf0) * s;
+    if (e >= L.lead && !L.swapped) { L.swapped = true; if (L.ownLowF) f.low = 0; if (L.ownLowT) t.low = 0.5; }
+    AU.apply(S);
+  }
+  if (clock() >= L.end) {
+    if (f.on) { f.on = false; send(f, { on: false }); }
+    if (L.style === 'blend') { if (L.ownLowF) f.low = 0.5; if (L.ownLowT) t.low = 0.5; } AU.apply(S); // Only what the blend moved goes back.
+    lyrArm = null; say('Lyric drop done: deck ' + t.d.toUpperCase() + ' took over on "' + L.phrase + '". Deck ' + f.d.toUpperCase() + ' is free.');
+    publishLyrics(true); dirty = true;
+  }
+}
+const lyricAct: LyricsView['act'] = {
+  arm: armLyric,
+  cancel: () => cancelLyric('Lyric drop cancelled. You have every control.'),
+  style(st) { lyrStyle = st; try { localStorage.setItem('vibedj.lyricstyle', st); } catch { /* storage blocked */ } publishLyrics(true); },
+  nudge(v) { lyrNudge = clamp(Math.round(v * 100) / 100, -0.5, 0.5); try { localStorage.setItem('vibedj.lyricnudge', String(lyrNudge)); } catch { /* storage blocked */ } publishLyrics(true); },
+};
+function publishLyrics(force = false) {
+  const f = lyrArm ? lyrArm.from : lead(), t = f ? S[other(f.d)] : null;
+  const deck = (d: DeckId) => { const L = lyr[d], k = S[d]; return { state: L.state, source: L.source, why: L.why, lines: L.lines.length, now: L.state === 'ready' && k.on ? lineAt(L.lines, k.pos) : '' }; };
+  const view: Omit<LyricsView, 'act'> = {
+    decks: { a: deck('a'), b: deck('b') }, from: f ? f.d : null, style: lyrStyle, nudge: lyrNudge, canBlend: !!(f && t && closeTempo(f, t)),
+    matches: lyrMatches.map((m) => {
+      const w = f && t && !lyrArm ? lyricWhen(m, f, styleFor(f, t)) : null;
+      return { phrase: m.phrase, whole: m.whole, times: m.a.length + m.b.length, at: w ? w.at : null, inSecs: w && w.inSecs !== null ? Math.round(w.inSecs) : null, to: w ? w.to : null };
+    }),
+    armed: lyrArm ? { phrase: lyrArm.phrase, inSecs: Math.round(lyrArm.inSecs), style: lyrArm.style, mixing: lyrArm.phase === 'mixing', from: lyrArm.from.d } : null,
+  };
+  const key = JSON.stringify(view); if (!force && key === lyrSent) return; lyrSent = key;
+  bus.setLyrics({ ...view, act: lyricAct });
+}
+
 let last = performance.now(), frame = 0, lastLogic = 0, lastDog = 0, moving = false;
 /** Everything that has to happen on time: deck positions, Auto mix, plans and autopilot. It runs on each report from the
  *  audio thread, on a timer in a worker and on each frame, so it keeps going when the tab is hidden and frames stop. */
@@ -1486,6 +1622,7 @@ function logic() {
     AU.apply(S); moving = true;
   }
   if (plan && plan.run) { runPlan(plan); moving = true; }
+  if (lyrArm) { lyricStep(); moving = true; } if (now - lastLyrics > 250) { lastLyrics = now; publishLyrics(); }
   pilot.step(); saveProgress(now); if (now - lastPublish > 500 && pilot.state !== 'off' && document.visibilityState === 'visible') { lastPublish = now; publishPilot(); } if (now - lastDog >= 100) { lastDog = now; dog.step(); followRehearsal(); autoVote(); void direct(); } if (AU.ctx) watchOutput();
 }
 try {
@@ -1516,4 +1653,4 @@ function tick(now: number) {
 ink(); $('wait').hidden = true; $('dh').setAttribute('autofocus', ''); requestAnimationFrame(tick);
 if (document.fonts) Promise.all(['600', '700'].map((w) => document.fonts.load(w + ' 40px "Saira Semi Condensed"'))).then(ink, () => {});
 /** For tests and debugging in the browser console. */
-window.__dj = { bus, pilot, dog, incidents, breakDeck: (d: DeckId) => send(S[d], { free: true }), analyse, loading, arm, go, clean, facts, ask, plan: () => plan, fresh, S, V, cam, AU, load, hits, T };
+window.__dj = { bus, pilot, dog, incidents, seek, play, lyric: () => ({ arm: lyrArm, matches: lyrMatches, lyr }), breakDeck: (d: DeckId) => send(S[d], { free: true }), analyse, loading, arm, go, clean, facts, ask, plan: () => plan, fresh, S, V, cam, AU, load, hits, T };

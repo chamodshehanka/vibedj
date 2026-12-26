@@ -103,6 +103,13 @@ footer{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
 .seg{display:flex;gap:2px}.seg button{border-radius:0}.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0}.seg [aria-checked=true]{background:#f3f2ef;color:#111}
 .stagecard .go{background:#1f9d4c;color:#fff}.stagecard .go:hover{background:#25b558}
 .stagecard .up{margin:10px 0 0;color:var(--dim);overflow-wrap:anywhere}
+#lyrbtn.armed{background:#1f9d4c;color:#fff}
+.lyrcard .decks{list-style:none;margin:0 0 8px;padding:0;display:grid;gap:6px}.lyrcard .decks small{display:block;color:var(--dim)}
+.lyrcard q{font-style:italic}.lyrcard .armed{display:flex;gap:10px;align-items:center;justify-content:space-between;border:1px solid #1f9d4c}
+.lyr{list-style:none;margin:0;padding:0;display:grid;gap:6px}.lyr li{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;padding:8px 10px;border-radius:8px;background:#1d1d21}
+.lyr .ph{font-weight:600;overflow-wrap:anywhere}.lyr .ph small{font-weight:400;color:var(--dim)}.lyr .when{grid-column:1;color:var(--dim);font-size:14px}.lyr button{grid-column:2;grid-row:1/3}
+#settings .tip{color:var(--dim);font-size:14px;margin:8px 0 0}
+[data-mode=light] .lyr li{background:#fff}
 [data-mode=light] #settings{background:var(--panel)}[data-mode=light] #settings .lh,[data-mode=light] #settings section{border-color:#dadce0}
 [data-mode=light] .stagecard .now,[data-mode=light] .pick .tick{background:#fff}[data-mode=light] #msg{background:#fff;border-color:#9aa0a6}
 [data-mode=light] .pick [aria-pressed=true],[data-mode=light] .seg [aria-checked=true]{background:#202124;color:#fff}

@@ -23,6 +23,7 @@ import (
 	"github.com/chamodshehanka/vibedj/internal/crowd"
 	"github.com/chamodshehanka/vibedj/internal/crowdweb"
 	"github.com/chamodshehanka/vibedj/internal/library"
+	"github.com/chamodshehanka/vibedj/internal/lyrics"
 	"github.com/chamodshehanka/vibedj/internal/remote"
 	"github.com/chamodshehanka/vibedj/internal/set"
 	"github.com/chamodshehanka/vibedj/internal/theme"
@@ -54,6 +55,9 @@ type Server struct {
 	KeepAwake *Awake
 	awakeOnce sync.Once
 
+	// Lyrics finds timed lyrics for songs, for lyric-match mixes.
+	Lyrics *lyrics.Store
+
 	// Version is shown by /api/info. Quit, if set, stops VibeDJ when a newer one takes over.
 	Version string
 	Quit    func()
@@ -65,7 +69,7 @@ type ack struct {
 }
 
 func New(cfg config.Config, lib *library.Library) *Server {
-	return &Server{Cfg: cfg, Lib: lib, screens: map[chan []byte]bool{}, waiting: map[int64]chan ack{}, reports: map[string]json.RawMessage{}}
+	return &Server{Cfg: cfg, Lib: lib, Lyrics: lyrics.New(filepath.Join(config.Dir(), "lyrics"), cfg.Lyrics != "off", ""), screens: map[chan []byte]bool{}, waiting: map[int64]chan ack{}, reports: map[string]json.RawMessage{}}
 }
 
 // Start listens on 127.0.0.1 only.
@@ -192,6 +196,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			fail(w, 404, "Not analysed yet")
 		}
+	case strings.HasPrefix(p, "/api/lyrics/"):
+		s.lyricsAPI(w, r, strings.TrimPrefix(p, "/api/lyrics/"))
 	case p == "/api/sets":
 		writeJSON(w, 200, set.List())
 	case strings.HasPrefix(p, "/api/set/"):
@@ -570,4 +576,21 @@ func (s *Server) setAPI(w http.ResponseWriter, name string) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"set": r, "warnings": set.Check(r)})
+}
+
+// lyricsAPI answers with a library song's timed lyrics. It can take a few seconds the first time, when it looks them up.
+func (s *Server) lyricsAPI(w http.ResponseWriter, r *http.Request, id string) {
+	song, ok := s.Lib.Get(id)
+	path, _, ok2 := s.Lib.File(id)
+	if !ok || !ok2 {
+		fail(w, 404, "No such song")
+		return
+	}
+	// The console sends the length it decoded, which the library may not know yet, to pick the right version.
+	d, _ := strconv.ParseFloat(r.URL.Query().Get("d"), 64)
+	if (d <= 0 || d > 7200) && song.Duration != nil {
+		d = *song.Duration
+	}
+	l, _ := s.Lyrics.Get(r.Context(), lyrics.Song{ID: id, Artist: song.Artist, Title: song.Title, Duration: d, Path: path})
+	writeJSON(w, 200, l)
 }
