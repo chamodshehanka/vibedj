@@ -67,7 +67,7 @@ export function Settings() {
   }, []);
   const close = () => { setOpen(false); (document.getElementById('c') as HTMLCanvasElement | null)?.focus({ preventScroll: true }); };
   return (
-    <aside id="settings" ref={box} hidden={!open} aria-label="Settings" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }}>
+    <aside id="settings" ref={box} hidden={!open} aria-label="Settings" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); const ly = bus.lyrics(); if (ly?.armed) ly.act.cancel(); else close(); } }}>
       <div className="lh"><h2>Settings</h2><span /><button onClick={close}>Close</button></div>
       <div className="body">
         <section id="set-stage" aria-labelledby="ssh"><h2 id="ssh">Stage screen</h2><StageCard /></section>

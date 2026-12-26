@@ -34,7 +34,15 @@ test('finds shared phrases, with each time they are sung', () => {
 test('a whole shared line ranks first', () => {
   const m = findMatches([{ t: 1, text: 'Lights go down tonight' }, { t: 9, text: 'baby come closer now' }], B);
   assert.equal(m[0].phrase, 'lights go down tonight'); assert.ok(m[0].whole);
-  assert.ok(!m.some((x) => x.phrase === 'lights go down'), 'a part of a longer match at the same time is left out');
+  // B also sings "lights go down" alone at 5 s, so the shorter phrase stays for that place.
+  assert.ok(m.some((x) => x.phrase === 'lights go down'), 'a shorter match sung elsewhere stays');
+  const only = findMatches([{ t: 1, text: 'Lights go down tonight' }], [{ t: 50, text: 'Lights go down tonight' }]);
+  assert.deepEqual(only.map((x) => x.phrase), ['lights go down tonight'], 'a part of a longer match at the same times is left out');
+});
+
+test('backing vocals in brackets are left out of word-timed lines', () => {
+  const t = tokens([{ t: 2, text: 'Come (closer) tonight', words: [{ t: 2, w: 'Come' }, { t: 2.4, w: '(closer)' }, { t: 2.8, w: 'tonight' }] }]);
+  assert.deepEqual(t.map((x) => x.w), ['come', 'tonight']);
 });
 
 test('words with their own times keep them', () => {

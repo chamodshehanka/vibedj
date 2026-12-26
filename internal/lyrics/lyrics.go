@@ -43,6 +43,10 @@ type Lyrics struct {
 	// Why says, when there are none, what was tried.
 	Why     string    `json:"why,omitempty"`
 	Checked time.Time `json:"checked,omitzero"`
+	// Length is the length of the version LRCLIB matched, and File the size and time of the audio file it was found
+	// for. A song file that changes, or turns out to be another length, is looked up again.
+	Length float64 `json:"length,omitempty"`
+	File   string  `json:"file,omitempty"`
 }
 
 // Song is what a lookup needs to know about a song.
@@ -58,6 +62,8 @@ const (
 	maxText  = 300
 	// A song that LRCLIB does not know is looked up again after this long, in case someone has added it.
 	retryNone = 7 * 24 * time.Hour
+	// maxGap is how many seconds another length can be and still be the same version of the song.
+	maxGap = 6
 )
 
 var (
@@ -184,6 +190,15 @@ func (s *Store) lock(id string) func() {
 	return m.Unlock
 }
 
+// fileSig is the audio file's size and change time, so a replaced file is not given the old file's lyrics.
+func fileSig(path string) string {
+	st, err := os.Stat(path)
+	if err != nil {
+		return ""
+	}
+	return strconv.FormatInt(st.Size(), 10) + "-" + strconv.FormatInt(st.ModTime().UnixNano(), 36)
+}
+
 // Cached returns saved lyrics without going online: a .lrc file, or what an earlier lookup found.
 func (s *Store) Cached(song Song) (Lyrics, bool) {
 	if song.Path != "" {
@@ -204,11 +219,20 @@ func (s *Store) Cached(song Song) (Lyrics, bool) {
 	if l.Source == "none" && time.Since(l.Checked) > retryNone {
 		return Lyrics{}, false
 	}
+	if song.Path != "" && l.File != "" && l.File != fileSig(song.Path) {
+		return Lyrics{}, false
+	}
+	if l.Source == "lrclib" && song.Duration > 0 && l.Length > 0 && math.Abs(l.Length-song.Duration) > maxGap {
+		return Lyrics{}, false
+	}
 	return l, true
 }
 
 // ErrOffline means LRCLIB could not be reached; nothing is saved, so the next try asks again.
 var ErrOffline = errors.New("could not reach lrclib.net")
+
+// ErrSave means lyrics were found but could not be saved, so they will be looked up again next time.
+var ErrSave = errors.New("could not save the lyrics")
 
 // Get returns a song's lyrics: its .lrc file, a saved lookup, or a new lookup on LRCLIB when Online is set.
 func (s *Store) Get(ctx context.Context, song Song) (Lyrics, error) {
@@ -230,8 +254,15 @@ func (s *Store) Get(ctx context.Context, song Song) (Lyrics, error) {
 		return Lyrics{Source: "none", Why: "Could not reach lrclib.net to look up the lyrics. They are looked up again next time."}, err
 	}
 	l.Checked = time.Now().UTC()
-	if b, err := json.Marshal(l); err == nil && os.MkdirAll(s.Dir, 0o755) == nil {
-		_ = os.WriteFile(s.path(song.ID), b, 0o644)
+	if song.Path != "" {
+		l.File = fileSig(song.Path)
+	}
+	b, _ := json.Marshal(l)
+	if err := os.MkdirAll(s.Dir, 0o755); err != nil {
+		return l, fmt.Errorf("%w: %v", ErrSave, err)
+	}
+	if err := os.WriteFile(s.path(song.ID), b, 0o644); err != nil {
+		return l, fmt.Errorf("%w: %v", ErrSave, err)
 	}
 	return l, nil
 }
@@ -287,7 +318,7 @@ func (s *Store) lookup(ctx context.Context, song Song) (Lyrics, error) {
 			gap := 0.0
 			if song.Duration > 0 && h.Duration > 0 {
 				gap = math.Abs(h.Duration - song.Duration)
-				if gap > 6 { // Another version of the song: its lines would be at other times.
+				if gap > maxGap { // Another version of the song: its lines would be at other times.
 					continue
 				}
 			}
@@ -297,7 +328,7 @@ func (s *Store) lookup(ctx context.Context, song Song) (Lyrics, error) {
 		}
 		if best >= 0 {
 			if lines := Parse(hits[best].Synced); len(lines) > 0 {
-				return Lyrics{Source: "lrclib", Lines: lines}, nil
+				return Lyrics{Source: "lrclib", Lines: lines, Length: hits[best].Duration}, nil
 			}
 		}
 	}

@@ -68,6 +68,10 @@ func TestStore(t *testing.T) {
 	if l, _ := s.Get(ctx, Song{ID: "a", Artist: "X", Title: "Closer", Duration: 200}); l.Source != "lrclib" || calls.Load() != n {
 		t.Errorf("second lookup went online again: %+v", l)
 	}
+	// The same song turns out to be another length: that version's lyrics are looked up.
+	if l, _ := s.Get(ctx, Song{ID: "a", Artist: "X", Title: "Closer", Duration: 299, Path: filepath.Join(dir, "a.mp3")}); l.Lines[0].Text != "Wrong version" || calls.Load() == n {
+		t.Errorf("another length kept the old lyrics: %+v", l)
+	}
 	if l, _ := s.Get(ctx, Song{ID: "b", Title: "Beat", Path: filepath.Join(dir, "b.mp3")}); l.Source != "none" || l.Why == "" {
 		t.Errorf("instrumental = %+v", l)
 	}

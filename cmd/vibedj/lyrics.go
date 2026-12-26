@@ -72,6 +72,10 @@ func lyricsCmd(args []string) int {
 			tui.Fail("Could not reach lrclib.net. Check the internet and run this again; songs found so far are kept.")
 			return 1
 		}
+		if errors.Is(err, lyrics.ErrSave) {
+			tui.Fail("%s", err.Error())
+			return 1
+		}
 		switch l.Source {
 		case "file":
 			file++

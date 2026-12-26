@@ -46,7 +46,7 @@ export function LyricsCard() {
             <ul className="lyr" aria-labelledby="lyrh">
               {v.matches.map((m, i) => (
                 <li key={m.phrase}>
-                  <span className="ph"><q>{m.phrase}</q>{m.whole ? <small> whole line</small> : null}</span>
+                  <span className="ph"><q>{m.phrase}</q>{m.whole ? <small> starts a line in both</small> : null}</span>
                   <span className="when">
                     {v.armed ? (v.armed.phrase === m.phrase ? 'Waiting for this line' : 'A drop is already set')
                       : !F ? 'Play a deck first' : m.at === null ? 'Deck ' + F + ' does not sing it again'

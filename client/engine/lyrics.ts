@@ -22,8 +22,14 @@ export function tokens(lines: LyricLine[]): Tok[] {
   lines.forEach((l, i) => {
     if (!l.text) return;
     if (l.words && l.words.length) {
-      let first = true;
-      for (const x of l.words) { const w = clean(x.w); if (w) { out.push({ w, t: x.t, line: i, first }); first = false; } }
+      let first = true, inside = 0;
+      for (const x of l.words) {
+        const open = /^[([]/.test(x.w), shut = /[)\]][^\p{L}\p{N}]*$/u.test(x.w);
+        if (open) inside++;
+        const w = clean(x.w);
+        if (w && !inside) { out.push({ w, t: x.t, line: i, first }); first = false; }
+        if (shut && inside) inside--;
+      }
       return;
     }
     const text = l.text.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ');
@@ -62,8 +68,9 @@ export function findMatches(a: LyricLine[], b: LyricLine[], most = 12): LyricMat
     }
   }
   const list = [...found.values()];
-  // A phrase inside a longer shared phrase, at the same times, adds nothing.
-  const keep = list.filter((m) => !list.some((o) => o !== m && o.words > m.words && (' ' + o.phrase + ' ').includes(' ' + m.phrase + ' ') && m.a.every((t) => o.a.some((u) => Math.abs(u - t) < 6))));
+  // A phrase inside a longer shared phrase, at the same times in both songs, adds nothing.
+  const near = (xs: number[], ys: number[]) => xs.every((t) => ys.some((u) => Math.abs(u - t) < 6));
+  const keep = list.filter((m) => !list.some((o) => o !== m && o.words > m.words && (' ' + o.phrase + ' ').includes(' ' + m.phrase + ' ') && near(m.a, o.a) && near(m.b, o.b)));
   for (const m of keep) {
     m.a.sort((x, y) => x - y); m.b.sort((x, y) => x - y);
     m.score = Math.min(m.words, 6) * 2 + (m.whole ? 4 : 0) + Math.min(m.a.length, 3) - weak(m.phrase);

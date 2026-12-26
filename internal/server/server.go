@@ -586,8 +586,9 @@ func (s *Server) lyricsAPI(w http.ResponseWriter, r *http.Request, id string) {
 		fail(w, 404, "No such song")
 		return
 	}
-	d := 0.0
-	if song.Duration != nil {
+	// The console sends the length it decoded, which the library may not know yet, to pick the right version.
+	d, _ := strconv.ParseFloat(r.URL.Query().Get("d"), 64)
+	if (d <= 0 || d > 7200) && song.Duration != nil {
 		d = *song.Duration
 	}
 	l, _ := s.Lyrics.Get(r.Context(), lyrics.Song{ID: id, Artist: song.Artist, Title: song.Title, Duration: d, Path: path})
