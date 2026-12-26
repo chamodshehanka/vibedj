@@ -9,6 +9,7 @@ import type { Theme } from './themes';
 import { DEFAULT_AUTO, VISUALS, type VisualChoice, type VisualName } from './visual-names';
 import { landmarks, surf, wildlife, type LankaScene } from './lanka';
 import { food } from './food';
+import { Island } from './island';
 
 export { VISUALS, type VisualChoice, type VisualName } from './visual-names';
 
@@ -65,6 +66,8 @@ export class Visuals {
   /** Scenes this theme can show at all: "symbols" needs images from the theme. */
   private can: VisualName[];
   private lanka: Record<'landmarks' | 'wildlife' | 'surf' | 'food', LankaScene>;
+  /** The game-style island tour, made on first use: it is the heaviest scene. */
+  private isle: Island | null = null;
   /** The theme's own list for auto mode, and how many bars each scene stays in auto mode. */
   private themed: VisualName[];
   every = 16;
@@ -208,7 +211,14 @@ export class Visuals {
     // sides but less high, so the scenes fill it without stretching at the edges and without empty bands at the sides.
     const a = w / h, std = 16 / 9, side = Math.tan(Math.PI / 6) * std * (a > std ? Math.sqrt(a / std) : a / std);
     this.fov = a > std ? 2 * Math.atan(side / a) * 180 / Math.PI : 60; this.wide = Math.tan(this.fov * Math.PI / 360) * a;
-    this.w = w; this.h = h; this.cam.aspect = a; this.cam.updateProjectionMatrix(); this.gl.setPixelRatio(Math.min(devicePixelRatio || 1, 1.25) * this.quality); this.gl.setSize(w, h, false); }
+    this.w = w; this.h = h; this.cam.aspect = a; this.cam.updateProjectionMatrix(); this.gl.setPixelRatio(Math.min(devicePixelRatio || 1, 1.25) * this.quality); this.gl.setSize(w, h, false);
+    this.isle?.size(w, h, this.fov, this.gl.getPixelRatio()); }
+
+  /** True while the island tour shows: the stage screen then draws its overlay. */
+  get game(): Island | null { return this.choice !== 'off' && (this.scene === 'island' || this.scene === 'comic') ? this.isle : null; }
+  /** Seconds since the last drop, and how many drops so far. */
+  get dropAge() { return this.time - this.dropAt; }
+  get drops() { return this.shift; }
 
   /** Scenes this screen can show: "symbols" only with the theme's images. */
   get available(): readonly VisualName[] { return this.can; }
@@ -234,6 +244,11 @@ export class Visuals {
     const off = this.choice === 'off';
     for (const n of VISUALS) this.groups[n].visible = !off && n === this.scene;
     this.travel += p.dt * calm * (p.on ? 7 + p.level * 9 + p.build * 26 + hot * 30 : 2.5);
+    if (!off && (this.scene === 'island' || this.scene === 'comic')) {
+      if (!this.isle) { this.isle = new Island(this.gl); this.isle.size(this.w, this.h, this.fov, this.gl.getPixelRatio()); }
+      this.isle.frame({ dt: p.dt * calm, beat: p.beat, kick, hot, age: this.time - this.dropAt, on: p.on, level: p.level }, this.shift, this.every, this.scene === 'comic');
+      this.adapt(p.dt); return;
+    }
     if (!off) this[this.scene](p, t * calm, kick, amp, hot);
 
     // Camera: a slow sway, a push on each kick, closing in through the build, thrown back by the drop.
@@ -308,6 +323,8 @@ export class Visuals {
   private wildlife(p: Pulse, t: number, kick: number, amp: number, hot: number) { this.lanka.wildlife.frame(this.beat(p, t, kick, amp, hot)); }
   private food(p: Pulse, t: number, kick: number, amp: number, hot: number) { this.lanka.food.frame(this.beat(p, t, kick, amp, hot)); }
   private surf(p: Pulse, t: number, kick: number, amp: number, hot: number) { this.lanka.surf.frame(this.beat(p, t, kick, amp, hot)); }
+  private island() { /* drawn by Island in frame() */ }
+  private comic() { /* drawn by Island in frame() */ }
 
   /** Draws fewer pixels when the laptop cannot keep up, down to half, so the beat never stutters. */
   private adapt(dt: number) {

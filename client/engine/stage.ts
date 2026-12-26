@@ -106,14 +106,15 @@ async function toggleCam() {
 }
 
 /* ---------- keys ---------- */
-let hintText = 'F full screen    1 to 9 visuals    0 auto    O off    D drop    [ ] sync    C crowd camera    H hide this', hintAt = performance.now(), hideHint = false;
+let hintText = 'F full screen    1 to 9, - and = visuals    0 auto    O off    D drop    [ ] sync    C crowd camera    H hide this', hintAt = performance.now(), hideHint = false;
 const hint = (t: string) => { hintText = t; hintAt = performance.now(); hideHint = false; };
 addEventListener('keydown', (e) => {
   if (e.code === 'KeyF') { if (document.fullscreenElement) void document.exitFullscreen(); else void document.documentElement.requestFullscreen().catch(() => {}); }
   if (e.code === 'KeyC') void toggleCam();
   if (e.code === 'KeyH') hideHint = !hideHint;
-  const n = /^Digit([0-9])$/.exec(e.code);
+  const n = /^Digit([0-9])$/.exec(e.code), extra = e.code === 'Minus' ? VISUALS[9] : e.code === 'Equal' ? VISUALS[10] : null;
   if (n && vis) { vis.choice = n[1] === '0' ? 'auto' : VISUALS[+n[1] - 1]; hint('Visuals: ' + vis.choice); tellShowing(); }
+  if (extra && vis) { vis.choice = extra; hint('Visuals: ' + vis.choice); tellShowing(); }
   if (e.code === 'KeyO' && vis) { vis.choice = 'off'; hint('Visuals: off'); tellShowing(); }
   if (e.code === 'KeyD' && vis) vis.drop();
   if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
@@ -192,6 +193,12 @@ function frame() {
     if (hit) vis.drop();
     vis.frame({ dt, beat, on: !!(k && k.on), kick, level: lvlS, low: b[0], mid: b[1], high: b[2], build });
     g.clearRect(0, 0, W, H);
+    const isle = vis.game;
+    if (isle && !big) {
+      // The island tour's own game-style overlay, under the stage screen's words. The mission is the event's.
+      isle.overlay(g, W, H, { beat, on: !!(k && k.on), level: lvlS, mission: 'Get to ' + (ev.title || 'the event'), sub: ev.subtitle || 'Follow the beat', top: H * 0.17 });
+      if (!still) isle.dropWord(g, W, H, vis.dropAge, vis.drops);
+    }
     // Darken behind the words while they are in the middle, so they stay readable over the lights.
     if (big) {
     const sh = g.createRadialGradient(W / 2, H * 0.52, 0, W / 2, H * 0.52, W * 0.5);
