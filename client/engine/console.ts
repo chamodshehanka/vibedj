@@ -302,8 +302,8 @@ async function ask(text: string) {
   if (/^stop[.!]*$/i.test(text)) { stopPlan('Stopped. You have every control.'); return; }
   const shout = /^(?:screen|stage)\s*:\s*([\s\S]+)$/i.exec(text);
   if (shout) { bus.toast({ id: 'stage', kind: 'ok', title: 'On the stage screen', text: shout[1].trim().slice(0, 140) }); toStage({ kind: 'shout', text: shout[1].trim().slice(0, 140) }); say('On the stage screen: ' + shout[1].trim().slice(0, 140)); return; }
-  const look = /^visuals?\s*:?\s*(lasers?|tunnel|core|city|symbols|lanterns?|landmarks?|perahera|auto|off)$/i.exec(text);
-  if (look) { visualNow = look[1].toLowerCase().replace(/^(laser|lantern|landmark)$/, '$1s') as VisualChoice; bus.toast({ id: 'stage', kind: 'ok', title: 'Stage visuals: ' + visualNow }); sendStage(); say('Stage visuals: ' + visualNow + '.'); return; }
+  const look = /^visuals?\s*:?\s*(lasers?|tunnel|core|city|symbols|landmarks?|wildlife|surf|auto|off)$/i.exec(text);
+  if (look) { visualNow = look[1].toLowerCase().replace(/^(laser|landmark)$/, '$1s') as VisualChoice; bus.toast({ id: 'stage', kind: 'ok', title: 'Stage visuals: ' + visualNow }); sendStage(); say('Stage visuals: ' + visualNow + '.'); return; }
   if (/^(?:screen|stage)\s*:?\s*clear$/i.test(text)) { toStage({ kind: 'shout', text: '' }); say('Stage message cleared.'); return; }
   if (!brain) { bus.toast({ id: 'ai', kind: 'warn', title: 'No AI is set up', text: LOCAL ? 'Set a key such as GEMINI_API_KEY, then restart vibedj. Auto mix works without one.' : 'Prompts work when you run vibedj on your computer. Auto mix works here.', action: { label: 'Auto mix', run: () => void autoMix() } }); say('No AI is set up. Start a message with screen: to show it on the stage screen.'); return; }
   void awake(); if (asking) asking.abort();
