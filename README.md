@@ -140,7 +140,7 @@ If your app can't find `vibedj`, use the full path from `which vibedj` (often `~
 
 If another version of VibeDJ is still running, starting a new one says so and, from 0.5 on, offers to replace it.
 
-**Themes.** Pick one from the Theme menu in the console, or with `vibedj config set theme devfest`. Built in: `classic`, `devfest` (dark, Google colours), `devfest-light`. The DevFest themes show the Sri Lankan visuals and the sushi bar between the usual ones. A theme file that `extends` a built-in theme replaces it in the menu. List them with `vibedj themes`.
+**Themes.** Pick one from the Theme menu in the console, or with `vibedj config set theme devfest`. Built in: `classic`, `devfest` (dark, Google colours), `devfest-light`. The DevFest themes show the Sri Lankan visuals and the sushi bar between the usual ones. A theme file that `extends` a built-in theme replaces it in the menu. List them with `vibedj themes`. The DevFest Sri Lanka 2026 theme, with its logo, is in [`docs/themes/devfest-lk-2026`](docs/themes/devfest-lk-2026) with steps to install it.
 
 Make your own by putting a JSON file in `~/.config/vibedj/themes/`, for example `devfest-colombo.json`. It can extend a built-in theme and change any part, and use your own logo image from the same folder:
 

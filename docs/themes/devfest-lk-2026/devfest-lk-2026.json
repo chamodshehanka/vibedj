@@ -1,0 +1,66 @@
+{
+  "extends": "devfest",
+  "name": "DevFest Sri Lanka 2026",
+  "logo": "devfest-sri-lanka-horizontal-white.svg",
+  "bg": "#1e1e1e",
+  "panel": "#282828",
+  "room": "#161616",
+  "palette": [
+    "#4285F4",
+    "#EA4335",
+    "#F9AB00",
+    "#34A853"
+  ],
+  "pads": [
+    "#4285F4",
+    "#EA4335",
+    "#F9AB00",
+    "#34A853",
+    "#57CAFF",
+    "#FF7DAF",
+    "#FFD427",
+    "#5CDB6D"
+  ],
+  "symbols": [
+    "devfest-2026-filled-curly-braces.svg",
+    "devfest-2026-filled-arrow.svg",
+    "devfest-2026-filled-chevrons.svg",
+    "devfest-2026-filled-hash.svg",
+    "devfest-2026-filled-triple-circle.svg",
+    "devfest-2026-filled-x.svg",
+    "devfest-2026-filled-double-slash.svg",
+    "devfest-2026-filled-semicolon.svg",
+    "devfest-2026-filled-plus.svg",
+    "devfest-2026-filled-square-brackets.svg",
+    "devfest-2026-filled-half-circle-left.svg",
+    "devfest-2026-filled-quotes.svg",
+    "devfest-2026-filled-equals.svg",
+    "devfest-2026-filled-half-circle-right.svg",
+    "devfest-2026-filled-ellipsis.svg",
+    "devfest-2026-filled-colon.svg",
+    "devfest-2026-filled-plus-rounded.svg",
+    "devfest-2026-filled-arrow-short.svg",
+    "devfest-2026-filled-dot.svg",
+    "devfest-2026-filled-dash.svg"
+  ],
+  "event": {
+    "title": "DevFest Sri Lanka 2026",
+    "subtitle": "Check-in is open. The event starts at 1:00 PM",
+    "countdown": "DevFest Sri Lanka 2026 starts in",
+    "done": "Welcome to DevFest Sri Lanka 2026!",
+    "until": "13:00"
+  },
+  "visuals": [
+    "comic",
+    "wildlife",
+    "symbols",
+    "landmarks",
+    "lasers",
+    "island",
+    "surf",
+    "food",
+    "tunnel",
+    "core",
+    "city"
+  ]
+}
