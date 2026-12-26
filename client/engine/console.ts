@@ -1452,9 +1452,16 @@ if (stage) stage.onmessage = (e: MessageEvent<StageMsg>) => {
 /* theme menu */
 {
   const sel = $<HTMLSelectElement>('theme'), add = (id: string, name: string) => { const o = document.createElement('option'); o.value = id; o.textContent = name; sel.append(o); };
+  // On the website, the built-in themes. Run locally, the server's list, which leaves out a built-in theme when a theme
+  // file customises it, so DevFest is not there twice.
   for (const t of Object.values(THEMES)) add(t.id, t.name);
   if (!THEMES[THEME.id]) add(THEME.id, THEME.name);
-  if (LOCAL) api<{ id: string; name: string }[]>('/api/themes').then((list) => { for (const t of list) if (![...sel.options].some((o) => o.value === t.id)) add(t.id, t.name); sel.value = THEME.id; }).catch(() => {});
+  if (LOCAL) api<{ id: string; name: string }[]>('/api/themes').then((list) => {
+    if (!list.length) return;
+    sel.textContent = ''; for (const t of list) add(t.id, t.name);
+    if (![...sel.options].some((o) => o.value === THEME.id)) add(THEME.id, THEME.name);
+    sel.value = THEME.id;
+  }).catch(() => {});
   sel.value = THEME.id;
   sel.addEventListener('change', async () => {
     try { localStorage.setItem('vibedj.theme', sel.value); } catch { /* storage blocked */ }
