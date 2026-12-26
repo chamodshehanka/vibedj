@@ -59,6 +59,8 @@ type Config struct {
 	// DirectorPrice is the AI model's price as "input,output" dollars per million tokens. Empty means the
 	// director counts every call at a high rate, so it stops early rather than late.
 	DirectorPrice string `json:"directorPrice,omitempty"`
+	// Lyrics is "off" to only use .lrc files next to songs, and never look lyrics up on lrclib.net.
+	Lyrics string `json:"lyrics,omitempty"`
 }
 
 // ThemeName is the shape of a theme name: a built-in one, or a file in the themes folder.
@@ -68,7 +70,7 @@ var ThemeName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 func ThemesDir() string { return filepath.Join(Dir(), "themes") }
 
 // Keys lists the settings "vibedj config set" accepts.
-var Keys = []string{"music", "port", "open", "provider", "models.claude", "models.gemini", "models.openai", "models.ollama", "models.claudecode", "ollamaUrl", "openaiBaseUrl", "theme", "lyria", "crowdCloud", "directorBudget", "directorPrice"}
+var Keys = []string{"music", "port", "open", "provider", "models.claude", "models.gemini", "models.openai", "models.ollama", "models.claudecode", "ollamaUrl", "openaiBaseUrl", "theme", "lyria", "crowdCloud", "directorBudget", "directorPrice", "lyrics"}
 
 func Defaults() Config {
 	home, _ := os.UserHomeDir()
@@ -174,6 +176,11 @@ func Set(key, value string) (string, error) {
 			return "", errors.New(`give the model's price as "input,output" dollars per million tokens, like 1,5`)
 		}
 		c.DirectorPrice = value
+	case "lyrics":
+		if value != "online" && value != "off" {
+			return "", errors.New("give online to look up lyrics on lrclib.net, or off to use only .lrc files next to songs")
+		}
+		c.Lyrics = value
 	case "lyria":
 		if !ThemeName.MatchString(value) && !strings.Contains(value, ".") {
 			return "", errors.New("give a Lyria model name, like lyria-3.5")

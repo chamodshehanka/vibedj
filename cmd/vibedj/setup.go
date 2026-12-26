@@ -82,6 +82,13 @@ func setup() int {
 	return 0
 }
 
+func lyricsSetting(v string) string {
+	if v == "" {
+		return "online"
+	}
+	return v
+}
+
 // showConfig prints the settings.
 func showConfig() {
 	c := config.Load()
@@ -92,7 +99,7 @@ func showConfig() {
 		{Name: "models.openai", Value: c.Models.OpenAI}, {Name: "models.ollama", Value: c.Models.Ollama},
 		{Name: "models.claudecode", Value: c.Models.ClaudeCode},
 		{Name: "ollamaUrl", Value: c.OllamaURL}, {Name: "openaiBaseUrl", Value: c.OpenAIBaseURL},
-		{Name: "lyria", Value: c.Lyria}, {Name: "crowdCloud", Value: c.CrowdCloud},
+		{Name: "lyria", Value: c.Lyria}, {Name: "crowdCloud", Value: c.CrowdCloud}, {Name: "lyrics", Value: lyricsSetting(c.Lyrics)},
 	}
 	tui.Table("Settings", rows, "Saved in "+config.File()+". Change them with: vibedj setup, or vibedj config set <key> <value>")
 }

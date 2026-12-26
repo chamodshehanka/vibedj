@@ -4,6 +4,7 @@ VibeDJ uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. Before
 
 ## Unreleased
 
+- Lyric match: when both decks' songs sing the same line, such as "come closer", the new **Lyrics** card lists it and **Drop here** hands over to the other song on that line, as a cut or a 4 beat blend, timed to within a few milliseconds. Timed lyrics come from a `.lrc` file next to the song or once from lrclib.net, and are saved. `vibedj lyrics [<set>]` looks them up ahead of the event; `vibedj config set lyrics off` keeps it offline.
 - Stage controls in the console: the **Stage** button shows what the stage screen is showing right now and opens controls to pick any scene, auto or off, fire a drop, choose which scenes auto goes through and how many bars each stays, and put up a message as a banner or full screen, with ready messages such as "Lunch is served".
 - A settings drawer behind a cogwheel holds the set, loudness, headphones, AI, host remote, keys and theme, so the footer fits on one or two rows at any width.
 - A new `food` stage visual: a sushi bar with plates of nigiri, maki and salad on conveyor belts, chopsticks on the beat and salad bowls that toss their leaves on the drop. The stage screen's keys are now `1` to `9` for visuals, `0` auto and `O` off.
