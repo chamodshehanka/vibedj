@@ -4,16 +4,18 @@
 import { memo, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { bus } from '../../engine/bus';
 import { StageCard, stageLabel } from '../../ui/StageCard';
+import { LyricsCard, lyricsLabel } from '../../ui/LyricsCard';
 
 const OPEN = 'vibedj:settings';
 /** Opens the drawer, scrolled to a section. */
-export const openSettings = (section: 'stage' | 'music' | 'event' | 'look' = 'stage') => dispatchEvent(new CustomEvent(OPEN, { detail: section }));
+export const openSettings = (section: 'stage' | 'lyrics' | 'music' | 'event' | 'look' = 'stage') => dispatchEvent(new CustomEvent(OPEN, { detail: section }));
 
 /** Footer: what the stage screen shows, as a button to its controls, and the cogwheel. */
 export function Tools() {
-  const v = useSyncExternalStore(bus.on, bus.stage, () => null);
+  const v = useSyncExternalStore(bus.on, bus.stage, () => null), ly = useSyncExternalStore(bus.on, bus.lyrics, () => null);
   return (
     <>
+      <button id="lyrbtn" className={ly?.armed ? 'armed' : ''} onClick={() => openSettings('lyrics')} title="Lyric match: cut to the next song on a line both sing">{lyricsLabel(ly)}</button>
       <button id="stagectl" onClick={() => openSettings('stage')} title="Stage screen: visuals and messages">
         <span className={'dot' + (v?.showing ? ' on' : '')} aria-hidden="true" />{stageLabel(v)}
       </button>
@@ -69,6 +71,7 @@ export function Settings() {
       <div className="lh"><h2>Settings</h2><span /><button onClick={close}>Close</button></div>
       <div className="body">
         <section id="set-stage" aria-labelledby="ssh"><h2 id="ssh">Stage screen</h2><StageCard /></section>
+        <section id="set-lyrics" aria-labelledby="slyh"><h2 id="slyh">Lyric match</h2><LyricsCard /></section>
         <Plain />
       </div>
     </aside>

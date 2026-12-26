@@ -40,6 +40,7 @@ Usage
   vibedj config set <key> <value>                     Change a setting (saved)
   vibedj generate [options] "<prompt>"                Make an AI track with Lyria into your music folder
   vibedj set [show|check] <name>                      List sets for autopilot, show one, or check it before the event
+  vibedj lyrics [<set>]                               Find timed lyrics for a set or every song, for lyric-match mixes
   vibedj themes                                       List themes; pick one with: vibedj config set theme devfest
   vibedj version [--check]                            Show the version, or check for a newer one
   vibedj update                                       Update to the latest release
@@ -110,6 +111,8 @@ func main() {
 		os.Exit(generate(args))
 	case "set", "sets":
 		os.Exit(sets(args))
+	case "lyrics":
+		os.Exit(lyricsCmd(args))
 	case "", "mcp", "start":
 	default:
 		tui.Fail("Unknown command %q.\n", cmd)
@@ -345,6 +348,7 @@ func start(cfg config.Config, quit func()) (*library.Library, *server.Server, er
 	lib.Scan()
 	srv := server.New(cfg, lib)
 	srv.Version, srv.Quit, srv.KeepAwake = currentVersion(), quit, &server.Awake{}
+	srv.Lyrics.UA = "VibeDJ/" + currentVersion() + " (https://github.com/chamodshehanka/vibedj)"
 	if _, err := srv.Start(); err != nil {
 		return nil, nil, err
 	}

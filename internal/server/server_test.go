@@ -218,3 +218,21 @@ func TestPreflight(t *testing.T) {
 		t.Fatal("a post without the header was accepted")
 	}
 }
+
+func TestLyrics(t *testing.T) {
+	s, id := setup(t)
+	s.Lyrics.Dir, s.Lyrics.Online = t.TempDir(), false
+	if w := do(s, "GET", "/api/lyrics/nope", "localhost:4242", "", false); w.Code != 404 {
+		t.Fatal("unknown song", w.Code)
+	}
+	w := do(s, "GET", "/api/lyrics/"+id, "localhost:4242", "", false)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"source":"none"`) {
+		t.Fatal("no lyrics yet", w.Body.String())
+	}
+	path, _, _ := s.Lib.File(id)
+	os.WriteFile(strings.TrimSuffix(path, ".mp3")+".lrc", []byte("[00:12.00]Come closer"), 0o644)
+	w = do(s, "GET", "/api/lyrics/"+id, "localhost:4242", "", false)
+	if !strings.Contains(w.Body.String(), `"source":"file"`) || !strings.Contains(w.Body.String(), `"text":"Come closer"`) {
+		t.Fatal("lrc file", w.Body.String())
+	}
+}

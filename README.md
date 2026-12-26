@@ -171,6 +171,26 @@ Colours you can set: `bg`, `ink`, `dim`, `panel`, `room`, `deck` (`a` and `b`), 
 - **Messages.** In the stage controls, type a message (or pick a ready one such as "Lunch is served"), choose **Banner** or **Full screen** and press **Show**; **Take down** removes it. Full screen fills the screen with the words as big as they fit, keeping your line breaks. From the prompt box, `screen: Make some noise!` shows a banner and `screen: clear` removes it.
 - Add `?until=13:00` to the stage address (or `until` in the theme) for a countdown. The last ten seconds fill the screen, then it shows the theme's welcome line.
 
+## Lyric match: cut on a line both songs sing
+
+When song A sings "come closer" and song B sings it too, VibeDJ can hand over on that line: A sings the first half of the moment, B carries on, and the crowd hears one line move from one song into the next.
+
+1. Load a song from the library onto each deck and play one. The **Lyrics** button in the footer shows how many lines the two songs share.
+2. Open it. Each deck's lyrics and current line are listed, then the lines both songs sing, with when the playing song sings each next and where the other song sings it.
+3. Press **Drop here** on a line. The other deck waits at its line. When the playing song gets there, it comes in, timed to within a few milliseconds:
+   - **Cut**: the playing song stops on the line and the next one sings it. Works at any tempo.
+   - **Blend 4 beats**: the next song is matched in tempo, fades in for 4 beats with its bass cut, and takes over on the line. Songs more than 8% apart in tempo get a cut.
+
+`Esc` or **Cancel** calls it off, and touching the crossfader or a bass knob during a blend takes that control back. If the lyrics file is a little early or late, **Next song's line** moves it by up to 0.3 seconds.
+
+Timed lyrics come from a `.lrc` file with the same name next to the song (`Song.mp3` and `Song.lrc`), or else from [LRCLIB](https://lrclib.net), a free lyrics database, by the song's artist, title and length. Found lyrics are saved in `lyrics/` next to the settings, so each song is looked up once. Before the event, look up a whole set, or every song, at home:
+
+```sh
+vibedj lyrics "DevFest Day 2"   # or vibedj lyrics for the whole music folder
+```
+
+To never look lyrics up online, run `vibedj config set lyrics off`; `.lrc` files still work.
+
 ## Crowd voting from phones
 
 ```bash
@@ -317,11 +337,11 @@ Tracks go into an `AI` folder in your music folder, each with a `.vibedj.json` f
 
 ## Settings
 
-`vibedj config` shows them, `vibedj config set <key> <value>` changes one. Keys: `music`, `port`, `open`, `provider`, `models.claude`, `models.gemini`, `models.openai`, `models.ollama`, `ollamaUrl`, `openaiBaseUrl`. The file is `~/.config/vibedj/config.json` (or `$VIBEDJ_HOME`). Song analysis is saved next to it in `analysis/`; delete that folder to redo it.
+`vibedj config` shows them, `vibedj config set <key> <value>` changes one. Keys: `music`, `port`, `open`, `provider`, `models.claude`, `models.gemini`, `models.openai`, `models.ollama`, `ollamaUrl`, `openaiBaseUrl`, `lyrics` (`online` or `off`). The file is `~/.config/vibedj/config.json` (or `$VIBEDJ_HOME`). Song analysis is saved next to it in `analysis/`; delete that folder to redo it.
 
 ## Privacy and safety
 
-The server only listens on this computer (127.0.0.1), refuses other host names, and only serves audio files inside your music folder. Nothing is uploaded except the short text summary of the decks that goes to the AI provider you chose. Song audio never leaves your computer.
+The server only listens on this computer (127.0.0.1), refuses other host names, and only serves audio files inside your music folder. Nothing is uploaded except the short text summary of the decks that goes to the AI provider you chose, and, for lyric match, a song's artist, title and length sent to lrclib.net once (`vibedj config set lyrics off` stops it). Song audio never leaves your computer.
 
 ## How loading stays fast
 
