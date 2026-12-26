@@ -21,13 +21,13 @@ export interface Beat {
 }
 export interface LankaScene { group: T.Group; frame(b: Beat): void }
 
-const TAU = Math.PI * 2;
-const hash = (n: number) => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
-const GOLD = new T.Color('#ffbe29');
-const WHITE = new T.Color('#ffffff');
+export const TAU = Math.PI * 2;
+export const hash = (n: number) => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
+export const GOLD = new T.Color('#ffbe29');
+export const WHITE = new T.Color('#ffffff');
 
 /** One outline colour and one faint fill, shared by the parts of one object. */
-class Neon {
+export class Neon {
   line: T.LineBasicMaterial;
   fill: T.MeshBasicMaterial;
   constructor(private look: Look, private base = 0.09) {
@@ -44,10 +44,10 @@ class Neon {
 }
 
 /** A part: a geometry placed, turned and sized inside its object. */
-type Part = [T.BufferGeometry, number, number, number, number?, number?, number?, number?, number?, number?];
+export type Part = [T.BufferGeometry, number, number, number, number?, number?, number?, number?, number?, number?];
 
 /** Joins parts that never move apart into one geometry, so each object costs two draws. */
-function merge(parts: Part[]): T.BufferGeometry {
+export function merge(parts: Part[]): T.BufferGeometry {
   const m = new T.Matrix4(), e = new T.Euler(), q = new T.Quaternion(), v = new T.Vector3(), s = new T.Vector3();
   return mergeGeometries(parts.map(([g, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1]) => {
     const c = (g.index ? g.toNonIndexed() : g.clone()); c.deleteAttribute('uv'); c.deleteAttribute('normal');
@@ -56,14 +56,14 @@ function merge(parts: Part[]): T.BufferGeometry {
 }
 
 /** The outline and fill of a geometry, as a group to move. */
-function shape(geo: T.BufferGeometry, n: Neon, angle = 20): T.Group {
+export function shape(geo: T.BufferGeometry, n: Neon, angle = 20): T.Group {
   const g = new T.Group();
   g.add(new T.Mesh(geo, n.fill), new T.LineSegments(new T.EdgesGeometry(geo, angle), n.line));
   return g;
 }
 
 /** Soft round dots whose brightness runs along them on the beat, for strings of lights. */
-function chaseMaterial(additive: boolean) {
+export function chaseMaterial(additive: boolean) {
   return new T.ShaderMaterial({
     transparent: true, depthWrite: false, blending: additive ? T.AdditiveBlending : T.NormalBlending,
     uniforms: { beat: { value: 0 }, glow: { value: 1 }, size: { value: 60 }, shift: { value: 0 }, wrap: { value: 0 } },
@@ -73,7 +73,7 @@ function chaseMaterial(additive: boolean) {
   });
 }
 
-function dots(points: number[][], colors: T.Color[], seeds: number[]): T.BufferGeometry {
+export function dots(points: number[][], colors: T.Color[], seeds: number[]): T.BufferGeometry {
   const g = new T.BufferGeometry();
   g.setAttribute('position', new T.BufferAttribute(new Float32Array(points.flat()), 3));
   g.setAttribute('color', new T.BufferAttribute(new Float32Array(colors.flatMap((c) => [c.r, c.g, c.b])), 3));
@@ -117,7 +117,7 @@ export function landmarks(look: Look): LankaScene {
     ]),
     lighthouse: merge([
       [new T.CylinderGeometry(0.55, 0.65, 0.4, 10), 0, 0.2, 0], [new T.CylinderGeometry(0.3, 0.42, 3, 12), 0, 1.9, 0], [new T.CylinderGeometry(0.48, 0.48, 0.1, 12), 0, 3.45, 0],
-      [new T.CylinderGeometry(0.28, 0.28, 0.45, 10), 0, 3.73, 0], [new T.SphereGeometry(0.3, 10, 6, 0, TAU, 0, Math.PI / 2), 0, 3.95, 0],
+      [new T.CylinderGeometry(0.28, 0.28, 0.45, 10), 0, 3.73, 0], [new T.ConeGeometry(0.36, 0.45, 10), 0, 4.18, 0],
       [new T.BoxGeometry(1, 0.7, 0.8), -1.3, 0.35, -0.4], [new T.ConeGeometry(0.75, 0.45, 4), -1.3, 0.92, -0.4, 0, Math.PI / 4, 0, 1, 1, 0.8],
     ]),
     palm: merge(Array.from({ length: 3 }, (_, s): Part => [new T.CylinderGeometry(0.06, 0.08, 0.6, 5), s * 0.05, 0.3 + s * 0.6, 0, 0, 0, -0.08])),

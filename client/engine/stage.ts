@@ -16,7 +16,17 @@ let vis: Visuals | null = null;
 try { vis = new Visuals(document.getElementById('v') as HTMLCanvasElement, T, still); } catch { vis = null; }
 const asked = params.get('visual') as VisualChoice | null;
 if (vis && asked && (['auto', 'off', ...VISUALS] as string[]).includes(asked)) vis.choice = asked;
-let consoleVisual: VisualChoice = 'auto';
+let consoleVisual: VisualChoice = 'auto', autoKey = '';
+let toldAt = 0;
+const VERSION = process.env.NEXT_PUBLIC_VERSION || 'dev';
+/** Tells the console what is on screen, so the DJ can see it there. */
+let shown = '';
+function tellShowing() {
+  if (!vis || !ch) return;
+  const scene = vis.choice === 'off' ? 'off' : vis.scene;
+  ch.postMessage({ kind: 'showing', scene, choice: vis.choice, auto: [...vis.auto], available: [...vis.available] } satisfies StageMsg);
+  shown = scene + vis.choice;
+}
 
 /* ---------- what the console last said ---------- */
 let state: Extract<StageMsg, { kind: 'state' }> | null = null, heard = 0;
@@ -24,7 +34,14 @@ const ch = 'BroadcastChannel' in window ? new BroadcastChannel('vibedj-stage') :
 if (ch) {
   ch.onmessage = (e: MessageEvent<StageMsg>) => {
     const m = e.data; if (!m) return;
-    if (m.kind === 'state') { if (vis && m.visual !== consoleVisual) { consoleVisual = m.visual; vis.choice = m.visual; } state = m; heard = performance.now(); }
+    if (m.kind === 'state') {
+      // A stage screen still open from an older VibeDJ would show old visuals: load the new one, once per version.
+      if (m.v && m.v !== VERSION) { try { if (sessionStorage.getItem('vibedj.reloaded') !== m.v) { sessionStorage.setItem('vibedj.reloaded', m.v); location.reload(); return; } } catch { /* storage blocked */ } }
+      if (vis && m.visual !== consoleVisual) { consoleVisual = m.visual; vis.choice = m.visual; tellShowing(); }
+      if (vis) { const key = (m.auto || []).join() + '/' + (m.every || 16); if (key !== autoKey) { autoKey = key; vis.setAuto(m.auto); vis.every = m.every || 16; tellShowing(); } }
+      state = m; heard = performance.now();
+    }
+    if (m.kind === 'drop' && vis) vis.drop();
     if (m.kind === 'crowd') {
       if (m.emojis?.length) emojis = m.emojis;
       if (m.poll) { poll = m.poll; pollEnds = Date.now() + m.poll.endsIn * 1000; if (m.final) wonAt = performance.now(); }
@@ -89,14 +106,15 @@ async function toggleCam() {
 }
 
 /* ---------- keys ---------- */
-let hintText = 'F full screen    1 to 8 visuals    0 auto    9 off    D drop    [ ] sync    C crowd camera    H hide this', hintAt = performance.now(), hideHint = false;
+let hintText = 'F full screen    1 to 9 visuals    0 auto    O off    D drop    [ ] sync    C crowd camera    H hide this', hintAt = performance.now(), hideHint = false;
 const hint = (t: string) => { hintText = t; hintAt = performance.now(); hideHint = false; };
 addEventListener('keydown', (e) => {
   if (e.code === 'KeyF') { if (document.fullscreenElement) void document.exitFullscreen(); else void document.documentElement.requestFullscreen().catch(() => {}); }
   if (e.code === 'KeyC') void toggleCam();
   if (e.code === 'KeyH') hideHint = !hideHint;
   const n = /^Digit([0-9])$/.exec(e.code);
-  if (n && vis) { vis.choice = n[1] === '0' ? 'auto' : n[1] === '9' ? 'off' : VISUALS[+n[1] - 1]; hint('Visuals: ' + vis.choice); }
+  if (n && vis) { vis.choice = n[1] === '0' ? 'auto' : VISUALS[+n[1] - 1]; hint('Visuals: ' + vis.choice); tellShowing(); }
+  if (e.code === 'KeyO' && vis) { vis.choice = 'off'; hint('Visuals: off'); tellShowing(); }
   if (e.code === 'KeyD' && vis) vis.drop();
   if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
     nudge = Math.max(-400, Math.min(400, nudge + (e.code === 'BracketRight' ? 10 : -10)));
@@ -128,6 +146,16 @@ function tunnel(beat: number, kick: number) {
   }
 }
 
+/** Splits text into lines no wider than w in the current font, keeping the DJ's own line breaks. */
+function wrap(text: string, w: number): string[] {
+  const out: string[] = [];
+  for (const para of text.split('\n')) {
+    let line = '';
+    for (const word of para.split(/\s+/).filter(Boolean)) { const t = line ? line + ' ' + word : word; if (line && g.measureText(t).width > w) { out.push(line); line = word; } else line = t; }
+    out.push(line);
+  }
+  return out;
+}
 function fit(text: string, w: number, px: number, weight = 700) { let p = px; g.font = font(weight, p); while (p > 18 && g.measureText(text).width > w) { p -= 2; g.font = font(weight, p); } return p; }
 
 /* ---------- drops ---------- */
@@ -158,6 +186,7 @@ function frame() {
   if (k && k.on) { if (k.name !== songName) { songName = k.name; songAt = performance.now(); } } else songName = '';
   const show = !!vis && vis.choice !== 'off', big = !show || !k || !k.on || performance.now() - songAt < 8000;
   const tn = performance.now(), dt = Math.min(0.1, (tn - lastT) / 1000); lastT = tn;
+  if (vis && (vis.scene + vis.choice !== shown || tn - toldAt > 2000)) { toldAt = tn; tellShowing(); }
   if (vis && vis.choice !== 'off') {
     const { build, hit } = dropState(k, beat), b = k?.on ? k.bands || [0, 0, 0] : [0, 0, 0];
     if (hit) vis.drop();
@@ -301,13 +330,22 @@ function frame() {
     g.fillText(emojis[b.e] || '🎉', (b.x + b.drift * u + Math.sin(u * 9 + b.x * 20) * 0.01) * W, H * (1.02 - u * 0.75)); g.globalAlpha = 1;
   }
 
-  // The DJ's message, typed as "screen: ..." in the console.
+  // The DJ's message, from the console's stage controls or typed as "screen: ..." there.
   const shout = state && performance.now() - heard < 60000 ? state.shout : '';
-  if (shout) {
+  if (shout && state?.big) {
+    // Full screen: the words as big as they fit, over a dark plate, with a bar in the beat's colour.
+    g.fillStyle = alpha(T.bg, 0.86); g.fillRect(0, 0, W, H);
+    let px = H * 0.2, lines: string[] = [];
+    for (; px > 16; px *= 0.92) { g.font = font(700, px); lines = wrap(shout, W * 0.86); if (lines.length * px * 1.12 <= H * 0.72) break; }
+    const lh = px * 1.12, top = H / 2 - (lines.length * lh) / 2 + lh / 2;
+    g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle';
+    lines.forEach((l, i) => g.fillText(l, W / 2, top + i * lh));
+    const bw = Math.min(W * 0.3, H * 0.6); g.fillStyle = col; rr(W / 2 - bw / 2, top + lines.length * lh - lh * 0.2, bw, Math.max(6, H * 0.012), H * 0.006); g.fill();
+  } else if (shout) {
     const bh = H * 0.14, bx = W * 0.08, bwid = W * 0.84, byy = H * 0.215;
     g.fillStyle = alpha(T.panel, 0.92); rr(bx, byy, bwid, bh, bh * 0.25); g.fill();
     g.lineWidth = 4; g.strokeStyle = col; g.stroke();
-    g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle'; fit(shout, bwid * 0.92, H * 0.06); g.fillText(shout, W / 2, byy + bh / 2 + 2);
+    g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle'; const one = shout.replace(/\s*\n+\s*/g, '  ·  '); fit(one, bwid * 0.92, H * 0.06); g.fillText(one, W / 2, byy + bh / 2 + 2);
   }
 
   // Countdown to the keynote, then the last ten seconds full screen.

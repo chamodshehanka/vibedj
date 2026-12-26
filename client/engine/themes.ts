@@ -32,7 +32,7 @@ export interface Theme {
 }
 
 /** DevFest stages show the Sri Lankan scenes between the usual ones. */
-const DEVFEST_VISUALS: VisualName[] = ['lasers', 'wildlife', 'tunnel', 'landmarks', 'core', 'surf', 'city', 'symbols'];
+const DEVFEST_VISUALS: VisualName[] = ['lasers', 'wildlife', 'tunnel', 'landmarks', 'core', 'surf', 'food', 'city', 'symbols'];
 
 const GOOGLE = { blue: '#4285F4', red: '#EA4335', yellow: '#FBBC04', green: '#34A853' };
 
@@ -67,7 +67,7 @@ export const THEMES: Record<string, Theme> = {
     deck: { a: '#ffbe29', b: '#1fb58f' },
     pads: ['#ffbe29', '#ff8a1f', '#e0306a', '#1fb58f', '#ffd76e', '#ffb067', '#f07aa0', '#6fd8b8'],
     palette: ['#ffbe29', '#ff8a1f', '#e0306a', '#1fb58f'],
-    visuals: ['landmarks', 'wildlife', 'surf', 'lasers', 'tunnel', 'core'],
+    visuals: ['landmarks', 'wildlife', 'surf', 'food', 'lasers', 'tunnel', 'core'],
   },
 };
 

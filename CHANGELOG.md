@@ -4,6 +4,13 @@ VibeDJ uses [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH. Before
 
 ## Unreleased
 
+- Stage controls in the console: the **Stage** button shows what the stage screen is showing right now and opens controls to pick any scene, auto or off, fire a drop, choose which scenes auto goes through and how many bars each stays, and put up a message as a banner or full screen, with ready messages such as "Lunch is served".
+- A settings drawer behind a cogwheel holds the set, loudness, headphones, AI, host remote, keys and theme, so the footer fits on one or two rows at any width.
+- A new `food` stage visual: a sushi bar with plates of nigiri, maki and salad on conveyor belts, chopsticks on the beat and salad bowls that toss their leaves on the drop. The stage screen's keys are now `1` to `9` for visuals, `0` auto and `O` off.
+- Galle lighthouse in the landmarks scene has a pointed roof instead of a dome, so nothing on the stage screen looks like a religious building.
+- A stage screen left open from an older version reloads itself when the console is newer.
+- `screen: clear` in the prompt box clears the message again, instead of showing the word "clear".
+
 - Autopilot plays a whole set by itself: it loads the next song while one plays, mixes on a phrase before the song runs out, and does it again. It needs no AI and no internet. Touching a control takes it back, `Esc` takes over, and pausing never stops the music. A song that won't load is skipped.
 - Each mix suits the two songs: a beat matched blend with a bass swap when the tempos are within 8%, a clean fade when they aren't or a beat is unclear, a build and drop in lively sections, and play to the end for special songs.
 - Set files describe an event in sections that follow on, start at a time or start by hand. `vibedj set`, `vibedj set show` and `vibedj set check` list, show and check them. Paths outside the music folder are refused.

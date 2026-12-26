@@ -1,7 +1,7 @@
 // The stage visuals by name, kept apart from visuals.ts so pages without Three.js (the phone pages) can check names.
-export type VisualName = 'lasers' | 'tunnel' | 'core' | 'city' | 'symbols' | 'landmarks' | 'wildlife' | 'surf';
-/** In key order: 1 to 8 on the stage screen. */
-export const VISUALS: readonly VisualName[] = ['lasers', 'tunnel', 'core', 'city', 'symbols', 'landmarks', 'wildlife', 'surf'];
+export type VisualName = 'lasers' | 'tunnel' | 'core' | 'city' | 'symbols' | 'landmarks' | 'wildlife' | 'surf' | 'food';
+/** In key order: 1 to 9 on the stage screen. */
+export const VISUALS: readonly VisualName[] = ['lasers', 'tunnel', 'core', 'city', 'symbols', 'landmarks', 'wildlife', 'surf', 'food'];
 /** What auto mode shows when the theme does not choose: the Sri Lankan scenes are for themes that ask for them. */
 export const DEFAULT_AUTO: readonly VisualName[] = ['lasers', 'tunnel', 'core', 'city', 'symbols'];
 export type VisualChoice = VisualName | 'auto' | 'off';

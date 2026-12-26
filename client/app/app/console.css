@@ -72,3 +72,37 @@ body{position:relative;grid-template-columns:minmax(0,1fr) auto}header,footer{gr
 [data-drop=a] #drops,[data-drop=b] #drops{display:grid}[data-drop=a] #drops p:first-child{border-color:var(--a);color:var(--ink);background:color-mix(in srgb,var(--a) 30%,var(--bg))}[data-drop=b] #drops p:last-child{border-color:var(--b);color:var(--ink);background:color-mix(in srgb,var(--b) 30%,var(--bg))}
 .row{transition:background .15s}.row:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}
 #remqr{width:min(320px,70vw);margin:8px auto;background:#fff;border-radius:8px}#remqr svg{display:block;width:100%;height:auto}
+
+/* Footer: the prompt and vibes on top, the status line and tools below. Wraps rather than overlaps on any width. */
+footer{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+#ask{flex:1 1 480px}#chips{flex:0 1 auto;max-width:100%}
+#say{flex:1 1 240px;font-size:15px;color:var(--dim)}
+.tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-left:auto}
+#stagectl{gap:8px;max-width:280px;overflow:hidden;text-overflow:ellipsis}#stagectl .dot{flex:none;width:9px;height:9px;border-radius:50%;background:#6a6a70}#stagectl .dot.on{background:#3ddc84;box-shadow:0 0 0 3px #3ddc8433}
+#gear{width:44px;padding:0}
+@media(max-width:760px){footer{padding:6px 10px 10px}#ask{flex-basis:100%}#chips{flex-basis:100%}#say{flex-basis:100%;order:3}.tools{margin-left:0;width:100%}#views{flex:1}#views button{flex:1;padding:0 6px}#stagectl{flex:1;max-width:none}}
+@media(max-height:620px){#chips{display:none}}
+
+/* The settings drawer */
+#settings{position:fixed;inset:0 0 0 auto;width:min(460px,100vw);background:#141416;border-left:1px solid #34343a;z-index:6;display:flex;flex-direction:column;padding:14px 0 0;box-shadow:-20px 0 40px #0008}
+#settings .lh{padding:0 16px 10px;border-bottom:1px solid #2a2a2f}
+#settings .body{overflow:auto;padding:0 16px 24px;scrollbar-width:thin}
+#settings section{padding:14px 0;border-bottom:1px solid #2a2a2f}#settings section:last-child{border-bottom:0}
+#settings section>h2{margin:0 0 10px;font-size:19px}
+#settings h3{margin:14px 0 6px;font-size:15px;font-weight:600;color:var(--dim)}
+#settings .grid{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}#settings select{max-width:240px}
+.tick{display:flex;align-items:center;gap:8px;min-height:40px}.tick input{width:20px;height:20px;accent-color:var(--a)}
+.stagecard .now{margin:0 0 10px;padding:10px 12px;border-radius:8px;background:#1d1d21}
+.stagecard .row2{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.pick{display:flex;flex-wrap:wrap;gap:6px}.pick button{min-height:40px;padding:0 12px;gap:6px;font-weight:500}.pick [aria-pressed=true]{background:#f3f2ef;color:#111;font-weight:700}
+.pick .tick{padding:0 10px 0 8px;border-radius:6px;background:#1d1d21}
+.live{width:8px;height:8px;border-radius:50%;background:#3ddc84;box-shadow:0 0 0 3px #3ddc8433}
+.link{background:none!important;min-height:0;padding:0;text-decoration:underline;font-weight:600;color:var(--ink)}
+#msg{width:100%;padding:10px 12px;font:inherit;color:var(--ink);background:#0d0d0f;border:1px solid #77777d;border-radius:6px;resize:vertical}
+.ready{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.ready button{min-height:32px;padding:0 10px;font-size:14px;font-weight:500;border-radius:16px}
+.seg{display:flex;gap:2px}.seg button{border-radius:0}.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0}.seg [aria-checked=true]{background:#f3f2ef;color:#111}
+.stagecard .go{background:#1f9d4c;color:#fff}.stagecard .go:hover{background:#25b558}
+.stagecard .up{margin:10px 0 0;color:var(--dim);overflow-wrap:anywhere}
+[data-mode=light] #settings{background:var(--panel)}[data-mode=light] #settings .lh,[data-mode=light] #settings section{border-color:#dadce0}
+[data-mode=light] .stagecard .now,[data-mode=light] .pick .tick{background:#fff}[data-mode=light] #msg{background:#fff;border-color:#9aa0a6}
+[data-mode=light] .pick [aria-pressed=true],[data-mode=light] .seg [aria-checked=true]{background:#202124;color:#fff}
