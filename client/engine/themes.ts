@@ -32,7 +32,7 @@ export interface Theme {
 }
 
 /** DevFest stages show the Sri Lankan scenes and the sushi bar between the usual ones. */
-const DEVFEST_VISUALS: VisualName[] = ['lasers', 'wildlife', 'tunnel', 'landmarks', 'core', 'surf', 'food', 'city', 'symbols'];
+const DEVFEST_VISUALS: VisualName[] = ['comic', 'lasers', 'wildlife', 'tunnel', 'island', 'landmarks', 'core', 'surf', 'food', 'city', 'symbols'];
 
 const GOOGLE = { blue: '#4285F4', red: '#EA4335', yellow: '#FBBC04', green: '#34A853' };
 

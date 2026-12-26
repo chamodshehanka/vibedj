@@ -6,7 +6,7 @@ import type { VisualName } from '../engine/visual-names';
 
 /** Names people read; the keys are what the stage screen's number keys pick. */
 export const SCENE: Record<VisualName, string> = {
-  lasers: 'Lasers', tunnel: 'Tunnel', core: 'Crystal', city: 'City', symbols: 'Symbols', landmarks: 'Landmarks', wildlife: 'Elephants and peacocks', surf: 'Surf', food: 'Sushi and salads',
+  lasers: 'Lasers', tunnel: 'Tunnel', core: 'Crystal', city: 'City', symbols: 'Symbols', landmarks: 'Landmarks', wildlife: 'Elephants and peacocks', surf: 'Surf', food: 'Sushi and salads', island: 'Island Run', comic: 'Island Run, comic',
 };
 const EVERY = [4, 8, 16, 32, 64];
 /** Messages hosts often need, to fill in with one click. */
