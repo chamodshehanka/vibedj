@@ -41,6 +41,21 @@ export interface StageView {
   };
 }
 
+export type LyricStyle = 'cut' | 'blend';
+/** The lyric-match card: each deck's lyrics, the lines both songs sing, and a drop waiting for its line. */
+export interface LyricsView {
+  decks: Record<'a' | 'b', { state: 'off' | 'loading' | 'ready' | 'none'; source?: 'file' | 'lrclib'; why?: string; now: string; lines: number }>;
+  /** The deck that is playing, which the drop leaves, and the other one, which it goes to. */
+  from: 'a' | 'b' | null;
+  matches: { phrase: string; whole: boolean; times: number; at: number | null; inSecs: number | null; to: number | null }[];
+  armed: { phrase: string; inSecs: number; style: LyricStyle; mixing: boolean; from: 'a' | 'b' } | null;
+  style: LyricStyle;
+  /** Seconds that the next song's line is moved: below 0 comes sooner. */
+  nudge: number;
+  canBlend: boolean;
+  act: { arm(i: number): void; cancel(): void; style(s: LyricStyle): void; nudge(v: number): void };
+}
+
 export interface Toast {
   /** A toast with the same id replaces the last one, so one song load is one toast. */
   id: string;
@@ -72,7 +87,7 @@ export interface Job {
 }
 
 type Listener = () => void;
-let toasts: Toast[] = [], job: Job | null = null, n = 0, pilot: PilotView | null = null, stage: StageView | null = null;
+let toasts: Toast[] = [], job: Job | null = null, n = 0, pilot: PilotView | null = null, stage: StageView | null = null, lyrics: LyricsView | null = null;
 const ears = new Set<Listener>();
 const tell = () => { for (const f of ears) f(); };
 
@@ -84,6 +99,8 @@ export const bus = {
   setPilot(v: PilotView | null) { pilot = v; tell(); },
   stage: () => stage,
   setStage(v: StageView) { stage = v; tell(); },
+  lyrics: () => lyrics,
+  setLyrics(v: LyricsView) { lyrics = v; tell(); },
   toast(t: Toast) { toasts = [...toasts.filter((o) => o.id !== t.id), t].slice(-4); tell(); },
   drop(id: string) { if (toasts.some((o) => o.id === id)) { toasts = toasts.filter((o) => o.id !== id); tell(); } },
   /** Starts a job and returns its number. The newest job is the one on screen. */
