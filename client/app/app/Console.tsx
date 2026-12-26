@@ -4,6 +4,7 @@
 'use client';
 import { useEffect } from 'react';
 import { Hud } from './Hud';
+import { Settings, Tools } from './Settings';
 
 export function Console() {
   useEffect(() => { void import('../../engine/console'); }, []);
@@ -20,19 +21,14 @@ export function Console() {
       <form id="ask"><label htmlFor="vibe" className="sr">Tell Claude the vibe or the move</label><span className="beam"><input id="vibe" autoComplete="off" maxLength={500} placeholder="Tell Claude the vibe" /></span><button id="send">Send</button><button type="button" id="go" hidden>Go</button><button type="button" id="stop" hidden>Stop</button></form>
       <div id="chips" role="group" aria-label="Vibes"><button data-p="Warm up: a long, smooth, low energy blend into the other deck over 64 beats, no hard drop.">Smooth blend</button><button data-p="Build energy on the playing deck for 16 beats with filter and shorter loops, then release back into the song at full energy.">Build energy</button><button data-p="Get a drop ready into the other deck's drop pad with an 8 beat build. Wait for my go.">Drop on my go</button><button data-p="Cool it down: soften the highs, gentle filter, calm and deep for the next 32 beats, then back to neutral.">Cool down</button></div>
       <p id="say" role="status">Press a Play button on the console. Drag knobs, faders and jog wheels.</p>
+      <div className="tools">
       <div id="views" role="group" aria-label="Camera"><button data-v="all" aria-pressed="true">All</button><button data-v="a" aria-pressed="false">Deck A</button><button data-v="mix" aria-pressed="false">Mixer</button><button data-v="b" aria-pressed="false">Deck B</button></div>
-      <label className="ph" id="aiwrap" hidden>AI <select id="model"></select></label>
-      <label className="ph">Headphones <select id="phones"><option value="solo">Solo, no cable</option><option value="splitL">Split: phones on right</option><option value="splitR">Split: phones on left</option></select></label>
-      <label className="ph">Theme <select id="theme"></select></label>
-      <label className="ph" title="Set each song's trim from its measured loudness when it loads"><input type="checkbox" id="loudmatch" defaultChecked /> Match loudness</label>
-      <button id="stagebtn">Stage screen</button>
+      <Tools />
       <button id="crowdbtn" hidden>Crowd vote</button>
-      <label className="ph" id="apwrap" hidden>Set <select id="apset"></select></label>
-      <button id="remote" hidden title="A phone remote for the event's host">Remote</button>
-      <button id="apcheck" hidden title="Read and analyse every song of the set before the event">Check set</button>
       <button id="apbtn" hidden>Autopilot</button>
-      <button id="help">Keys</button>
+      </div>
       </footer>
+      <Settings />
       <dialog id="dlg" aria-labelledby="dh"><h2 id="dh" tabIndex={-1} autoFocus>Keys and controls</h2>
       <p className="tip">Hold as many keys as you like at once. Knob and fader keys move while held. Shift with a lower key kills that band; Shift with an upper key resets it.</p>
       <div className="keys">

@@ -8,6 +8,7 @@ import * as T from 'three';
 import type { Theme } from './themes';
 import { DEFAULT_AUTO, VISUALS, type VisualChoice, type VisualName } from './visual-names';
 import { landmarks, surf, wildlife, type LankaScene } from './lanka';
+import { food } from './food';
 
 export { VISUALS, type VisualChoice, type VisualName } from './visual-names';
 
@@ -63,7 +64,10 @@ export class Visuals {
   private scenes: VisualName[];
   /** Scenes this theme can show at all: "symbols" needs images from the theme. */
   private can: VisualName[];
-  private lanka: Record<'landmarks' | 'wildlife' | 'surf', LankaScene>;
+  private lanka: Record<'landmarks' | 'wildlife' | 'surf' | 'food', LankaScene>;
+  /** The theme's own list for auto mode, and how many bars each scene stays in auto mode. */
+  private themed: VisualName[];
+  every = 16;
   private signs: { s: T.Sprite; ratio: number }[] = [];
   private burst!: T.Points;
   private burstMat!: T.ShaderMaterial;
@@ -79,11 +83,11 @@ export class Visuals {
     this.additive = theme.mode === 'dark'; // light adds up on black; on white it would vanish
     this.can = VISUALS.filter((n) => n !== 'symbols' || !!theme.symbols?.length);
     const auto = (theme.visuals?.length ? theme.visuals : DEFAULT_AUTO).filter((n) => this.can.includes(n));
-    this.scenes = auto.length ? auto : ['lasers'];
+    this.scenes = auto.length ? auto : ['lasers']; this.themed = this.scenes;
     for (const n of VISUALS) { this.groups[n] = new T.Group(); this.world.add(this.groups[n]); }
     this.makeLasers(); this.makeTunnel(); this.makeCore(); this.makeCity(); this.makeSymbols(theme.symbols || []); this.makeDrop(theme);
     const look = { color: (i: number) => this.color(i), additive: this.additive };
-    this.lanka = { landmarks: landmarks(look), wildlife: wildlife(look), surf: surf(look) };
+    this.lanka = { landmarks: landmarks(look), wildlife: wildlife(look), surf: surf(look), food: food(look) };
     for (const [n, s] of Object.entries(this.lanka)) this.groups[n as VisualName].add(s.group);
     this.world.add(this.cam);
   }
@@ -206,6 +210,15 @@ export class Visuals {
     this.fov = a > std ? 2 * Math.atan(side / a) * 180 / Math.PI : 60; this.wide = Math.tan(this.fov * Math.PI / 360) * a;
     this.w = w; this.h = h; this.cam.aspect = a; this.cam.updateProjectionMatrix(); this.gl.setPixelRatio(Math.min(devicePixelRatio || 1, 1.25) * this.quality); this.gl.setSize(w, h, false); }
 
+  /** Scenes this screen can show: "symbols" only with the theme's images. */
+  get available(): readonly VisualName[] { return this.can; }
+  /** The scenes auto mode goes through, in order: a list from the console, or the theme's own when it is empty. */
+  setAuto(list: readonly string[] | null | undefined) {
+    const own = (list || []).filter((n): n is VisualName => this.can.includes(n as VisualName));
+    this.scenes = own.length ? own : this.themed;
+  }
+  get auto(): readonly VisualName[] { return this.scenes; }
+
   /** Fire the drop. Calls closer than 4 seconds apart are ignored, which also limits flashing. */
   drop(): boolean {
     if (this.time - this.dropAt < 4) return false;
@@ -215,8 +228,8 @@ export class Visuals {
   frame(p: Pulse) {
     this.time += p.dt; const t = this.time, age = t - this.dropAt, calm = this.still ? 0.25 : 1;
     const hot = Math.exp(-age * 0.45) * (age < 12 ? 1 : 0), kick = p.kick * calm, amp = p.on ? 0.35 + p.level * 0.65 : 0.15;
-    // Auto: a new scene every 16 bars, and on every drop.
-    if (this.choice === 'auto') { const n = this.scenes.length; this.scene = this.scenes[(((Math.floor(p.beat / 64) + this.shift) % n) + n) % n]; }
+    // Auto: a new scene every few bars (16 unless the console says), and on every drop.
+    if (this.choice === 'auto') { const n = this.scenes.length; this.scene = this.scenes[(((Math.floor(p.beat / (this.every * 4)) + this.shift) % n) + n) % n]; }
     else if (this.choice !== 'off') this.scene = this.can.includes(this.choice) ? this.choice : 'lasers';
     const off = this.choice === 'off';
     for (const n of VISUALS) this.groups[n].visible = !off && n === this.scene;
@@ -293,6 +306,7 @@ export class Visuals {
   private beat(p: Pulse, t: number, kick: number, amp: number, hot: number) { return { p, t, kick, amp, hot, travel: this.travel, age: this.still ? 1e9 : this.time - this.dropAt, h: this.h, wide: this.wide }; }
   private landmarks(p: Pulse, t: number, kick: number, amp: number, hot: number) { this.lanka.landmarks.frame(this.beat(p, t, kick, amp, hot)); }
   private wildlife(p: Pulse, t: number, kick: number, amp: number, hot: number) { this.lanka.wildlife.frame(this.beat(p, t, kick, amp, hot)); }
+  private food(p: Pulse, t: number, kick: number, amp: number, hot: number) { this.lanka.food.frame(this.beat(p, t, kick, amp, hot)); }
   private surf(p: Pulse, t: number, kick: number, amp: number, hot: number) { this.lanka.surf.frame(this.beat(p, t, kick, amp, hot)); }
 
   /** Draws fewer pixels when the laptop cannot keep up, down to half, so the beat never stutters. */

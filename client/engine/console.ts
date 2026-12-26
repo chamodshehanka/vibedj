@@ -8,7 +8,7 @@ import { loudness, trimFor } from './analysis';
 import { bus, lasts } from './bus';
 import { THEMES, applyCss, current } from './themes';
 import type { CrowdPoll, StageMsg } from './stage-feed';
-import type { VisualChoice } from './visuals';
+import { DEFAULT_AUTO, VISUALS, isVisual, type VisualChoice, type VisualName } from './visual-names';
 import type {
   AnalyzeResult, AutoMix, Control, ControlKey, Deck, DeckId, LibrarySong, PhonesMode, Plan, PlayerMsg,
   SavedAnalysis, Song, State, Step, WaveMap,
@@ -300,11 +300,11 @@ async function ask(text: string) {
   text = text.trim(); if (!text) return;
   if (/^(go|now|drop it)[.!]*$/i.test(text) && plan && !plan.run) { void go(true); return; }
   if (/^stop[.!]*$/i.test(text)) { stopPlan('Stopped. You have every control.'); return; }
+  if (/^(?:screen|stage)\s*:?\s*clear$/i.test(text)) { stageMessage('', false); return; }
   const shout = /^(?:screen|stage)\s*:\s*([\s\S]+)$/i.exec(text);
-  if (shout) { bus.toast({ id: 'stage', kind: 'ok', title: 'On the stage screen', text: shout[1].trim().slice(0, 140) }); toStage({ kind: 'shout', text: shout[1].trim().slice(0, 140) }); say('On the stage screen: ' + shout[1].trim().slice(0, 140)); return; }
-  const look = /^visuals?\s*:?\s*(lasers?|tunnel|core|city|symbols|landmarks?|wildlife|surf|auto|off)$/i.exec(text);
-  if (look) { visualNow = look[1].toLowerCase().replace(/^(laser|landmark)$/, '$1s') as VisualChoice; bus.toast({ id: 'stage', kind: 'ok', title: 'Stage visuals: ' + visualNow }); sendStage(); say('Stage visuals: ' + visualNow + '.'); return; }
-  if (/^(?:screen|stage)\s*:?\s*clear$/i.test(text)) { toStage({ kind: 'shout', text: '' }); say('Stage message cleared.'); return; }
+  if (shout) { stageMessage(shout[1], false); return; }
+  const look = /^visuals?\s*:?\s*(lasers?|tunnel|core|city|symbols|landmarks?|wildlife|surf|food|auto|off)$/i.exec(text);
+  if (look) { chooseVisual(look[1].toLowerCase().replace(/^(laser|landmark)$/, '$1s') as VisualChoice); return; }
   if (!brain) { bus.toast({ id: 'ai', kind: 'warn', title: 'No AI is set up', text: LOCAL ? 'Set a key such as GEMINI_API_KEY, then restart vibedj. Auto mix works without one.' : 'Prompts work when you run vibedj on your computer. Auto mix works here.', action: { label: 'Auto mix', run: () => void autoMix() } }); say('No AI is set up. Start a message with screen: to show it on the stage screen.'); return; }
   void awake(); if (asking) asking.abort();
   const ac = asking = new AbortController(), who = brain.label(); $('send').textContent = 'Wait'; say(who + ' is planning the move.');
@@ -1386,8 +1386,13 @@ if (LOCAL) {
 /* ---------- stage screen ---------- */
 /* The stage page (/stage/) listens on this channel. Same computer, same browser, no server and no AI tokens. */
 const stage = 'BroadcastChannel' in window ? new BroadcastChannel('vibedj-stage') : null;
-let shoutNow = '', crowdUrl: string | null = null;
-function toStage(m: { kind: 'shout'; text: string }) { shoutNow = m.text; sendStage(); }
+let shoutNow = '', shoutBig = false, crowdUrl: string | null = null;
+/** Puts the DJ's words on the stage screen, as a banner or full screen. Empty text takes them down. */
+function stageMessage(text: string, big: boolean) {
+  shoutNow = text.trim().slice(0, 280); shoutBig = big && !!shoutNow; sendStage(); publishStage();
+  if (shoutNow) { bus.toast({ id: 'stage', kind: 'ok', title: big ? 'On the stage screen, full screen' : 'On the stage screen', text: shoutNow }); say('On the stage screen: ' + shoutNow); }
+  else say('Stage message cleared.');
+}
 let lastStage = 0;
 /** How loud each band of the song is right here, from its saved outline. */
 function bands(k: Deck): [number, number, number] {
@@ -1401,14 +1406,49 @@ function heardBeat(k: Deck): number {
   return (fresh(k) - late - k.song.first) * k.song.bpm / 60;
 }
 let visualNow: VisualChoice = 'auto';
+/* What the stage screen goes through in auto mode, chosen in the console and kept for next time. Empty: the theme's. */
+const CAN: VisualName[] = VISUALS.filter((n) => n !== 'symbols' || !!THEME.symbols?.length);
+const THEME_AUTO: VisualName[] = (THEME.visuals?.length ? THEME.visuals : DEFAULT_AUTO).filter((n) => CAN.includes(n));
+let autoNow: VisualName[] = [], everyNow = 16, showing: VisualName | 'off' | null = null, showingAt = -1e9;
+try {
+  const o = JSON.parse(localStorage.getItem('vibedj.stage') || '{}') as { auto?: unknown[]; every?: number };
+  autoNow = (o.auto || []).filter(isVisual).filter((n) => CAN.includes(n));
+  if ([4, 8, 16, 32, 64].includes(Number(o.every))) everyNow = Number(o.every);
+} catch { /* storage blocked */ }
+const keepStage = () => { try { localStorage.setItem('vibedj.stage', JSON.stringify({ auto: autoNow, every: everyNow })); } catch { /* storage blocked */ } };
+function chooseVisual(c: VisualChoice) {
+  visualNow = c; sendStage(); publishStage();
+  bus.toast({ id: 'stage', kind: 'ok', title: 'Stage visuals: ' + c }); say('Stage visuals: ' + c + '.');
+}
+function openStage() { window.open(asset('stage/') + location.search, 'vibedj-stage', 'popup,width=1280,height=720'); say('Drag the stage window to the projector, then press F there for full screen.'); }
+function publishStage() {
+  bus.setStage({
+    choice: visualNow, showing: performance.now() - showingAt < 5000 ? showing : null, available: CAN, auto: autoNow.length ? autoNow : THEME_AUTO, themeAuto: THEME_AUTO,
+    every: everyNow, message: shoutNow, big: shoutBig,
+    act: {
+      choose: chooseVisual,
+      auto(list) { autoNow = list.filter((n) => CAN.includes(n)); if (autoNow.join() === THEME_AUTO.join()) autoNow = []; keepStage(); sendStage(); publishStage(); },
+      every(bars) { everyNow = bars; keepStage(); sendStage(); publishStage(); },
+      message: stageMessage,
+      drop() { stage?.postMessage({ kind: 'drop' } satisfies StageMsg); say('Drop on the stage screen.'); },
+      open: openStage,
+    },
+  });
+}
+publishStage();
+// The stage screen counts as closed when it has been quiet for 5 seconds.
+setInterval(() => { if (showing !== null && performance.now() - showingAt > 5000) { showing = null; publishStage(); } }, 2000);
 function sendStage() {
   if (!stage) return;
   const d = (k: Deck) => ({ name: k.name, on: k.on, bpm: Math.round(bpm(k) * 100) / 100, beat: heardBeat(k), lvl: k.lvl, vol: k.vol, prompt: k.prompt || null, drops: k.song.wrap ? [] : k.song.drops || [], bands: bands(k) });
-  const l = lead(), m: StageMsg = { kind: 'state', t: Date.now(), theme: THEME.id, a: d(S.a), b: d(S.b), xf: S.xf, lead: l ? l.d : null, plan: plan ? (plan.run ? 'running' : 'waiting') : null, shout: shoutNow, visual: visualNow, crowdUrl };
+  const l = lead(), m: StageMsg = { kind: 'state', t: Date.now(), theme: THEME.id, a: d(S.a), b: d(S.b), xf: S.xf, lead: l ? l.d : null, plan: plan ? (plan.run ? 'running' : 'waiting') : null, shout: shoutNow, big: shoutBig, visual: visualNow, crowdUrl, auto: autoNow, every: everyNow, v: process.env.NEXT_PUBLIC_VERSION };
   stage.postMessage(m);
 }
-if (stage) stage.onmessage = (e: MessageEvent<{ kind?: string }>) => { if (e.data && e.data.kind === 'hello') sendStage(); };
-$('stagebtn').onclick = () => { window.open(asset('stage/') + location.search, 'vibedj-stage', 'popup,width=1280,height=720'); say('Drag the stage window to the projector, then press F there for full screen.'); };
+if (stage) stage.onmessage = (e: MessageEvent<StageMsg>) => {
+  const m = e.data; if (!m) return;
+  if (m.kind === 'hello') sendStage();
+  if (m.kind === 'showing') { const was = showing; showing = m.scene; showingAt = performance.now(); if (was !== m.scene) publishStage(); }
+};
 /* theme menu */
 {
   const sel = $<HTMLSelectElement>('theme'), add = (id: string, name: string) => { const o = document.createElement('option'); o.value = id; o.textContent = name; sel.append(o); };

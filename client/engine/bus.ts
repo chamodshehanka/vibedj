@@ -1,6 +1,7 @@
 // How the engine tells the page what is happening: short toasts, and the job that an AI, an agent or Auto mix is doing.
 import type { Step } from './types';
 import type { SetSong, Status } from './autopilot';
+import type { VisualChoice, VisualName } from './visual-names';
 
 /** What the autopilot card shows, and what its buttons do. */
 export interface PilotView {
@@ -14,6 +15,30 @@ export interface PilotView {
   /** Why the next picks lean one way, such as a crowd vote. */
   lean: string | null;
   act(action: 'pause' | 'resume' | 'next' | 'takeover' | 'speech' | 'stop' | 'skip' | 'lock' | 'unlock' | 'move', id?: string, to?: number): void;
+}
+
+/** The stage screen's controls in the console: what it shows, and what the DJ can change. */
+export interface StageView {
+  /** What the DJ chose: a scene, auto or off. */
+  choice: VisualChoice;
+  /** What the stage screen says it shows right now; null while no stage screen is open. */
+  showing: VisualName | 'off' | null;
+  /** Scenes this theme can show, the ones auto mode goes through, and the theme's own list for auto. */
+  available: VisualName[];
+  auto: VisualName[];
+  themeAuto: VisualName[];
+  /** Bars each scene stays in auto mode. */
+  every: number;
+  message: string;
+  big: boolean;
+  act: {
+    choose(c: VisualChoice): void;
+    auto(list: VisualName[]): void;
+    every(bars: number): void;
+    message(text: string, big: boolean): void;
+    drop(): void;
+    open(): void;
+  };
 }
 
 export interface Toast {
@@ -47,7 +72,7 @@ export interface Job {
 }
 
 type Listener = () => void;
-let toasts: Toast[] = [], job: Job | null = null, n = 0, pilot: PilotView | null = null;
+let toasts: Toast[] = [], job: Job | null = null, n = 0, pilot: PilotView | null = null, stage: StageView | null = null;
 const ears = new Set<Listener>();
 const tell = () => { for (const f of ears) f(); };
 
@@ -57,6 +82,8 @@ export const bus = {
   job: () => job,
   pilot: () => pilot,
   setPilot(v: PilotView | null) { pilot = v; tell(); },
+  stage: () => stage,
+  setStage(v: StageView) { stage = v; tell(); },
   toast(t: Toast) { toasts = [...toasts.filter((o) => o.id !== t.id), t].slice(-4); tell(); },
   drop(id: string) { if (toasts.some((o) => o.id === id)) { toasts = toasts.filter((o) => o.id !== id); tell(); } },
   /** Starts a job and returns its number. The newest job is the one on screen. */

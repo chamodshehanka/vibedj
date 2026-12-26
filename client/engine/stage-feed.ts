@@ -1,6 +1,6 @@
 // What the console tells the stage screen, about 20 times a second, over a BroadcastChannel named "vibedj-stage".
 
-import type { VisualChoice } from './visuals';
+import type { VisualChoice, VisualName } from './visual-names';
 
 export interface StageDeck {
   name: string;
@@ -35,6 +35,16 @@ export interface CrowdPoll {
 }
 
 export type StageMsg =
-  | { kind: 'state'; t: number; theme: string; a: StageDeck; b: StageDeck; xf: number; lead: 'a' | 'b' | null; plan: 'waiting' | 'running' | null; shout: string; visual: VisualChoice; crowdUrl: string | null }
+  | { kind: 'state'; t: number; theme: string; a: StageDeck; b: StageDeck; xf: number; lead: 'a' | 'b' | null; plan: 'waiting' | 'running' | null; shout: string; visual: VisualChoice; crowdUrl: string | null;
+      /** The message fills the screen instead of a banner. */
+      big?: boolean;
+      /** Scenes auto mode goes through (empty: the theme's), and how many bars each stays. */
+      auto?: string[]; every?: number;
+      /** The console's version: a stage screen left open from an older one reloads itself. */
+      v?: string }
+  /** Fire the drop on the stage screen now. */
+  | { kind: 'drop' }
+  /** From the stage screen: what it shows right now, so the console can say so. */
+  | { kind: 'showing'; scene: VisualName | 'off'; choice: VisualChoice; auto: VisualName[]; available: VisualName[] }
   | { kind: 'crowd'; poll: CrowdPoll | null; reactions?: number[]; final?: boolean; emojis: string[] }
   | { kind: 'hello' };
