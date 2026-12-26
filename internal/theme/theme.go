@@ -22,7 +22,17 @@ import (
 )
 
 // Builtin lists the themes the console has without any file.
-var Builtin = map[string]string{"classic": "Classic", "devfest": "DevFest dark", "devfest-light": "DevFest light", "lanka": "Sri Lanka"}
+var Builtin = map[string]string{"classic": "Classic", "devfest": "DevFest dark", "devfest-light": "DevFest light"}
+
+// renamed maps old built-in names to what replaced them, so configs that still name them keep working.
+var renamed = map[string]string{"lanka": "devfest"}
+
+func current(id string) string {
+	if n, ok := renamed[id]; ok {
+		return n
+	}
+	return id
+}
 
 // Choice is what the browser gets: a theme name, the built-in theme it extends, and its overrides.
 type Choice struct {
@@ -64,6 +74,7 @@ func read(id string) (map[string]any, error) {
 
 // Exists reports whether a theme is built in or has a file.
 func Exists(id string) bool {
+	id = current(id)
 	if _, ok := Builtin[id]; ok {
 		return true
 	}
@@ -73,6 +84,7 @@ func Exists(id string) bool {
 
 // Load returns the choice for a theme name. An unknown name falls back to the classic theme.
 func Load(id string) Choice {
+	id = current(id)
 	if _, ok := Builtin[id]; ok {
 		return Choice{ID: id}
 	}
@@ -82,7 +94,7 @@ func Load(id string) Choice {
 	}
 	c := Choice{ID: id, Overrides: m}
 	if e, ok := m["extends"].(string); ok {
-		c.Extends = e
+		c.Extends = current(e)
 		delete(m, "extends")
 	}
 	if l, ok := m["logo"].(string); ok && logoName(l) != "" {
@@ -159,13 +171,24 @@ func image(name string) (string, bool) {
 	return p, true
 }
 
-// List returns the built-in themes and every theme file, sorted by name.
+// List returns every theme file and the built-in themes, sorted by name. A built-in theme that a file extends is
+// left out: the file is its customised version, and two "DevFest" entries would only confuse.
 func List() []Info {
 	var out []Info
-	for id, name := range Builtin {
-		out = append(out, Info{id, name})
-	}
+	extended := map[string]bool{}
 	files, _ := filepath.Glob(filepath.Join(config.ThemesDir(), "*.json"))
+	for _, f := range files {
+		if m, err := read(strings.TrimSuffix(filepath.Base(f), ".json")); err == nil {
+			if e, ok := m["extends"].(string); ok {
+				extended[current(e)] = true
+			}
+		}
+	}
+	for id, name := range Builtin {
+		if !extended[id] {
+			out = append(out, Info{id, name})
+		}
+	}
 	for _, f := range files {
 		id := strings.TrimSuffix(filepath.Base(f), ".json")
 		if _, builtin := Builtin[id]; builtin || !config.ThemeName.MatchString(id) {
@@ -188,7 +211,6 @@ var palettes = map[string][]string{
 	"classic":       {"#ff8a33", "#5b9aff", "#46d17c", "#ff5a4a"},
 	"devfest":       {"#4285F4", "#EA4335", "#FBBC04", "#34A853"},
 	"devfest-light": {"#4285F4", "#EA4335", "#FBBC04", "#34A853"},
-	"lanka":         {"#ffbe29", "#ff8a1f", "#e0306a", "#1fb58f"},
 }
 
 var hex = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)

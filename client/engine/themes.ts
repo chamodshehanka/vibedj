@@ -31,7 +31,7 @@ export interface Theme {
   visuals?: VisualName[];
 }
 
-/** DevFest stages show the Sri Lankan scenes between the usual ones. */
+/** DevFest stages show the Sri Lankan scenes and the sushi bar between the usual ones. */
 const DEVFEST_VISUALS: VisualName[] = ['lasers', 'wildlife', 'tunnel', 'landmarks', 'core', 'surf', 'food', 'city', 'symbols'];
 
 const GOOGLE = { blue: '#4285F4', red: '#EA4335', yellow: '#FBBC04', green: '#34A853' };
@@ -61,14 +61,6 @@ export const THEMES: Record<string, Theme> = {
     event: { title: 'DevFest', subtitle: 'Find a seat, the show starts soon', countdown: 'Opening keynote in', done: 'Welcome to DevFest' },
     visuals: DEVFEST_VISUALS,
   },
-  // Colours from the flag: gold, saffron, maroon (made brighter to glow on a dark screen) and green.
-  lanka: {
-    id: 'lanka', name: 'Sri Lanka', mode: 'dark', bg: '#120b0e', ink: '#f6efe6', dim: '#c4b8ab', panel: '#1d1418', room: '#0e0a0c',
-    deck: { a: '#ffbe29', b: '#1fb58f' },
-    pads: ['#ffbe29', '#ff8a1f', '#e0306a', '#1fb58f', '#ffd76e', '#ffb067', '#f07aa0', '#6fd8b8'],
-    palette: ['#ffbe29', '#ff8a1f', '#e0306a', '#1fb58f'],
-    visuals: ['landmarks', 'wildlife', 'surf', 'food', 'lasers', 'tunnel', 'core'],
-  },
 };
 
 /** What the vibedj server sends for the chosen theme: a built-in name, plus overrides from a custom theme file. */
@@ -80,7 +72,10 @@ const text = (v: unknown, n = 80) => (typeof v === 'string' ? v.slice(0, n) : un
 
 /** Builds a complete theme from a choice. Anything missing or invalid falls back to the base theme. */
 export function resolve(choice: ThemeChoice | string | null | undefined): Theme {
-  const c: ThemeChoice = typeof choice === 'string' ? { id: choice } : choice || {};
+  const c: ThemeChoice = typeof choice === 'string' ? { id: choice } : { ...(choice || {}) };
+  // The Sri Lanka theme became part of the DevFest themes.
+  if (c.id === 'lanka') c.id = 'devfest';
+  if (c.extends === 'lanka') c.extends = 'devfest';
   const baseId = c.extends && THEMES[c.extends] ? c.extends : c.id && THEMES[c.id] ? c.id : 'classic';
   const base = THEMES[baseId], o = c.overrides || {};
   const list = (v: unknown, d: string[], n: number) => (Array.isArray(v) && v.length ? Array.from({ length: n }, (_, i) => color(v[i % v.length], d[i % d.length])) : d);
