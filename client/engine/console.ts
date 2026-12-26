@@ -1415,11 +1415,15 @@ const CAN: VisualName[] = VISUALS.filter((n) => n !== 'symbols' || !!THEME.symbo
 const THEME_AUTO: VisualName[] = (THEME.visuals?.length ? THEME.visuals : DEFAULT_AUTO).filter((n) => CAN.includes(n));
 let autoNow: VisualName[] = [], everyNow = 16, showing: VisualName | 'off' | null = null, showingAt = -1e9;
 try {
-  const o = JSON.parse(localStorage.getItem('vibedj.stage') || '{}') as { auto?: unknown[]; every?: number };
+  const o = JSON.parse(localStorage.getItem('vibedj.stage') || '{}') as { auto?: unknown[]; every?: number; known?: unknown[] };
   autoNow = (o.auto || []).filter(isVisual).filter((n) => CAN.includes(n));
+  // Scenes added in a newer version join a list chosen before they existed, where the theme shows them. A list saved
+  // before this was kept knew the first nine scenes.
+  const known = Array.isArray(o.known) ? o.known : VISUALS.slice(0, 9);
+  if (autoNow.length) for (const n of THEME_AUTO) if (!known.includes(n) && !autoNow.includes(n)) autoNow.push(n);
   if ([4, 8, 16, 32, 64].includes(Number(o.every))) everyNow = Number(o.every);
 } catch { /* storage blocked */ }
-const keepStage = () => { try { localStorage.setItem('vibedj.stage', JSON.stringify({ auto: autoNow, every: everyNow })); } catch { /* storage blocked */ } };
+const keepStage = () => { try { localStorage.setItem('vibedj.stage', JSON.stringify({ auto: autoNow, every: everyNow, known: VISUALS })); } catch { /* storage blocked */ } };
 function chooseVisual(c: VisualChoice) {
   visualNow = c; sendStage(); publishStage();
   bus.toast({ id: 'stage', kind: 'ok', title: 'Stage visuals: ' + c }); say('Stage visuals: ' + c + '.');
