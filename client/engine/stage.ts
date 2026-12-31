@@ -4,6 +4,7 @@ import { applyCss, current } from './themes';
 import qrcode from 'qrcode-generator';
 import { Visuals, VISUALS, type VisualChoice } from './visuals';
 import type { CrowdPoll, StageDeck, StageMsg } from './stage-feed';
+import { cleanRail, layout, RAIL_DEFAULT, Wall, type Rail } from './wall';
 
 const T = current(); applyCss(T);
 const cv = document.getElementById('s') as HTMLCanvasElement, g = cv.getContext('2d')!;
@@ -40,7 +41,11 @@ if (ch) {
       if (vis && m.visual !== consoleVisual) { consoleVisual = m.visual; vis.choice = m.visual; tellShowing(); }
       if (vis) { const key = (m.auto || []).join() + '/' + (m.every || 16); if (key !== autoKey) { autoKey = key; vis.setAuto(m.auto); vis.every = m.every || 16; tellShowing(); } }
       state = m; heard = performance.now();
+      const r = cleanRail(m.rail ?? RAIL_DEFAULT);
+      if (r.on !== rail.on || r.side !== rail.side || r.width !== rail.width) { rail = r; size(); }
+      railQr(m.crowdUrl);
     }
+    if (m.kind === 'checkins') { wall.take(m); drawWall(true); }
     if (m.kind === 'drop' && vis) vis.drop();
     if (m.kind === 'crowd') {
       if (m.emojis?.length) emojis = m.emojis;
@@ -127,7 +132,51 @@ addEventListener('dblclick', () => { if (!document.fullscreenElement) void docum
 
 /* ---------- drawing ---------- */
 let W = 0, H = 0, dpr = 1;
-function size() { dpr = Math.min(devicePixelRatio || 1, 1.5); W = innerWidth; H = innerHeight; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); vis?.size(W, H); }
+/* ---------- the check-in wall ---------- */
+// On a wide screen the visuals take one part and the wall the other: each person the registration desk checks in
+// comes in at the top of the list, by name. It is HTML, beside the two canvases.
+let rail: Rail = RAIL_DEFAULT;
+const wall = new Wall(40, still ? 400 : 1200);
+const railEl = document.getElementById('rail') as HTMLElement | null;
+const railList = railEl?.querySelector('ol') ?? null, railCount = railEl?.querySelector('.count b') ?? null, railEmpty = railEl?.querySelector('.empty') as HTMLElement | null;
+if (railEl) {
+  const t = railEl.querySelector('h1'); if (t) t.textContent = ev.title ? 'Welcome to ' + ev.title : 'Welcome';
+  const lg = railEl.querySelector('img.logo') as HTMLImageElement | null; if (lg && T.logo) { lg.src = T.logo; lg.hidden = false; }
+}
+let railUrl = '';
+function railQr(url: string | null) {
+  const box = railEl?.querySelector('.qr') as HTMLElement | null; if (!box) return;
+  const u = url || '';
+  if (u === railUrl) return; railUrl = u; box.hidden = !u;
+  if (!u) return;
+  const img = box.querySelector('img') as HTMLImageElement, p = box.querySelector('p') as HTMLElement;
+  img.src = qr(u).toDataURL(); p.textContent = u.replace(/^https?:\/\//, '').replace(/\/$/, '');
+}
+/** Rebuilds the list from the wall. A person just brought in gets the arrival animation. */
+function drawWall(all: boolean, fresh?: string) {
+  if (!railList || !railCount || !railEmpty) return;
+  railCount.textContent = wall.count.toLocaleString();
+  railEmpty.hidden = wall.shown.length > 0;
+  if (!all && !fresh) return;
+  const have = new Map([...railList.children].map((li) => [(li as HTMLElement).dataset.id, li as HTMLElement]));
+  const next: HTMLElement[] = wall.shown.map((p, i) => {
+    let li = have.get(p.id);
+    if (!li) { li = document.createElement('li'); li.dataset.id = p.id; li.textContent = p.name; }
+    li.style.setProperty('--c', P[(i + wall.count) % P.length]);
+    if (p.id === fresh && !still) { li.classList.remove('new'); void li.offsetWidth; li.classList.add('new'); }
+    return li;
+  });
+  railList.replaceChildren(...next);
+}
+setInterval(() => { const p = wall.next(performance.now()); if (p) drawWall(false, p.id); }, 150);
+
+function size() {
+  dpr = Math.min(devicePixelRatio || 1, 1.5); H = innerHeight;
+  const box = layout(innerWidth, innerHeight, rail); W = box.visuals.width;
+  for (const c of [cv, document.getElementById('v') as HTMLCanvasElement]) { c.style.left = box.visuals.left + 'px'; c.style.width = W + 'px'; }
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); vis?.size(W, H);
+  if (railEl) { railEl.hidden = !box.rail; if (box.rail) { railEl.style.left = box.rail.left + 'px'; railEl.style.width = box.rail.width + 'px'; railEl.style.fontSize = Math.max(12, Math.min(box.rail.width / 14, H / 18)) + 'px'; railEl.dataset.side = rail.side; } }
+}
 addEventListener('resize', size); size();
 const ink = T.ink, dim = T.dim, P = T.palette;
 const alpha = (hex: string, a: number) => { const h = hex.length === 4 ? hex.replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3') : hex; return h + Math.round(a * 255).toString(16).padStart(2, '0'); };
@@ -315,8 +364,8 @@ function frame() {
       g.textAlign = 'left'; g.textBaseline = 'top'; g.fillStyle = dim; g.font = font(600, H * 0.026);
       g.fillText(poll.winner >= 0 ? total + (total === 1 ? ' vote' : ' votes') : 'No votes this time', px + H * 0.03, y + H * 0.01);
     }
-  } else if (url) {
-    // Between votes, a small QR so people can send reactions any time.
+  } else if (url && !rail.on) {
+    // Between votes, a small QR so people can send reactions any time. With the wall on, it sits at its foot.
     const qs = H * 0.13, c = qr(url), qx = W - m - qs, qy = H - m - qs - (until !== null ? H * 0.08 : 0);
     g.fillStyle = '#fff'; rr(qx - 6, qy - 6, qs + 12, qs + 12, 10); g.fill(); g.imageSmoothingEnabled = false; g.drawImage(c, qx, qy, qs, qs); g.imageSmoothingEnabled = true;
     g.textAlign = 'right'; g.textBaseline = 'bottom'; g.fillStyle = dim; g.font = font(600, H * 0.022); say('React from your phone', qx - H * 0.02, qy + qs);

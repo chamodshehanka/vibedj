@@ -35,6 +35,8 @@ Usage
   vibedj --crowd [--crowd-port 4243] [--crowd-url URL] Also let the audience vote and react from their phones
   vibedj --crowd-cloud https://...run.app              The same over the internet, through your Cloud Run service
   vibedj --remote                                      A phone remote for the event's host: speeches, next song, sections
+  vibedj --dj-remote                                   The whole console on an iPad or phone, through your service or on Wi-Fi
+  vibedj --checkin                                     Welcome people by name on the stage as the registration desk checks them in
   vibedj mcp                                          MCP server for Claude Code, Antigravity, Cursor...
   vibedj config                                       Show settings
   vibedj config set <key> <value>                     Change a setting (saved)
@@ -131,6 +133,8 @@ func main() {
 	noOpen := fs.Bool("no-open", false, "don't open the browser")
 	crowdOn := fs.Bool("crowd", false, "let phones on this network vote and react")
 	remoteOn := fs.Bool("remote", false, "let the event's host pause for speeches and skip songs from a phone")
+	djOn := fs.Bool("dj-remote", false, "control the whole console from an iPad or phone")
+	checkinOn := fs.Bool("checkin", false, "show the registration desk's check-ins on the stage screen (needs the cloud service)")
 	crowdPort := fs.Int("crowd-port", 4243, "port for the phone vote page")
 	crowdCloud := fs.String("crowd-cloud", "", "address of your voting service, or off for Wi-Fi voting")
 	crowdURL := fs.String("crowd-url", "", "address phones should open, if not this computer's own")
@@ -207,13 +211,30 @@ func main() {
 		srv.Remote = &remote.Key{}
 		srv.Remote.New()
 	}
-	if *crowdOn || *crowdCloud != "" {
+	if *djOn {
+		k, err := server.LoadDJKey()
+		if err != nil {
+			log.Printf("The DJ remote's key could not be saved (%v), so a restart will need a new QR code.", err)
+		}
+		srv.DJ = k
+	}
+	if *checkinOn {
+		srv.EnableCheckins()
+	}
+	cloudSet := *crowdCloud != "" && *crowdCloud != "off" || *crowdCloud == "" && cfg.CrowdCloud != ""
+	if *crowdOn || *crowdCloud != "" || (*djOn || *checkinOn) && cloudSet {
 		startCrowd(srv, cfg, *crowdCloud, *crowdURL, *crowdPort)
-	} else if *remoteOn {
+	} else if *remoteOn || *djOn {
 		startRemote(srv, *crowdURL, *crowdPort)
+	}
+	if *checkinOn && !srv.CloudOn() {
+		log.Printf("The check-in wall needs the cloud service: start with --crowd-cloud https://... (see \"Check-in wall\" in the README).")
 	}
 	if *remoteOn && len(srv.RemoteURLs) > 0 {
 		log.Printf("Host remote: open the console and press Remote for its QR code. Only phones that scan it can control the music.")
+	}
+	if *djOn && len(srv.DJURLs) > 0 {
+		log.Printf("DJ remote: open the console and press DJ remote for its QR code. Its key is kept for next time; Make a new code revokes it.")
 	}
 	aiName := ""
 	info := ai.Available(cfg)
@@ -287,6 +308,9 @@ func startCrowd(srv *server.Server, cfg config.Config, cloud, url string, port i
 			if srv.Remote != nil {
 				srv.RemoteURLs = []string{srv.CrowdURLs[0] + "remote/"}
 			}
+			if srv.DJ != nil {
+				srv.DJURLs = []string{srv.CrowdURLs[0] + "dj/"}
+			}
 			return
 		}
 		log.Printf("Cloud voting did not start: %v\nUsing Wi-Fi voting instead.", err)
@@ -302,6 +326,9 @@ func startCrowd(srv *server.Server, cfg config.Config, cloud, url string, port i
 	}
 	if srv.Remote != nil {
 		srv.RemoteURLs = remoteURLs(urls)
+	}
+	if srv.DJ != nil {
+		srv.DJURLs = pageURLs(urls, "dj/")
 	}
 	if len(urls) == 0 {
 		log.Printf("Phone voting is on, but this computer has no network address phones can reach. Join the venue Wi-Fi or a hotspot.")
@@ -325,20 +352,27 @@ func startRemote(srv *server.Server, url string, port int) {
 		urls = append([]string{url}, urls...)
 	}
 	if _, err := srv.StartCrowd(nil, port); err != nil {
-		log.Printf("The host remote could not start on port %d: %v", port, err)
+		log.Printf("The phone remotes could not start on port %d: %v", port, err)
 		return
+	}
+	if srv.DJ != nil {
+		srv.DJURLs = pageURLs(urls, "dj/")
 	}
 	if len(urls) == 0 {
-		log.Printf("The host remote is on, but this computer has no network address phones can reach. Join the venue Wi-Fi or a hotspot.")
+		log.Printf("The remote is on, but this computer has no network address phones can reach. Join the venue Wi-Fi or a hotspot.")
 		return
 	}
-	srv.RemoteURLs = remoteURLs(urls)
+	if srv.Remote != nil {
+		srv.RemoteURLs = remoteURLs(urls)
+	}
 }
 
-func remoteURLs(urls []string) []string {
+func remoteURLs(urls []string) []string { return pageURLs(urls, "remote/") }
+
+func pageURLs(urls []string, page string) []string {
 	out := make([]string, len(urls))
 	for i, u := range urls {
-		out[i] = strings.TrimRight(u, "/") + "/remote/"
+		out[i] = strings.TrimRight(u, "/") + "/" + page
 	}
 	return out
 }

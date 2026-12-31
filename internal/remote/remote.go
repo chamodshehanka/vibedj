@@ -84,6 +84,15 @@ func (k *Key) New() string {
 	return k.key
 }
 
+// Set uses a key kept from an earlier run, such as the DJ remote's, which survives a restart.
+func (k *Key) Set(key string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.key = key
+	k.hash = sha256.Sum256([]byte(key))
+	k.seen = map[string]time.Time{}
+}
+
 // Get is the key, or "" when the remote is off.
 func (k *Key) Get() string {
 	k.mu.Lock()

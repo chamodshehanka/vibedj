@@ -28,6 +28,7 @@ driven through the Chrome DevTools Protocol.
 | Page reloaded mid-song | **Carry on** loaded the same song at the same place with the same history | Pass |
 | A file that won't decode in a set | `vibedj set check` named it before the event | Pass |
 | Remote key revoked while a phone had it open | The phone got "scan again"; its buttons stopped | Pass |
+| DJ remote through a local relay (31 December 2026): iPad and phone layouts, 10 check-ins, a repeat ticket, crossfader dragged by touch, a 35 s stream past the 20 s write timeout, revoke with the page open | Controls reached the console in 1 to 155 ms, the wall showed 10 and ignored the repeat, the revoked page lost the stream | Pass |
 
 ## Still to do
 

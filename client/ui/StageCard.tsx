@@ -68,6 +68,19 @@ export function StageCard() {
         <button disabled={!v.message} onClick={() => { v.act.message('', false); }}>Take down</button>
       </div>
       {v.message && <p className="up">Up now{v.big ? ', full screen' : ''}: {v.message}</p>}
+
+      <h3 id="wallh">Check-in wall</h3>
+      <p className="now">{v.checkins.on
+        ? <>{v.checkins.total} checked in{v.checkins.latest.length ? <>, latest: {v.checkins.latest.join(', ')}</> : ''}.</>
+        : 'Names appear here when the registration desk checks people in through your cloud service (vibedj --checkin).'}</p>
+      <div className="row2">
+        <label className="tick"><input type="checkbox" checked={v.rail.on} onChange={(e) => v.act.rail({ on: e.target.checked })} /> Show beside the visuals</label>
+        <div role="radiogroup" aria-label="Which side" className="seg">
+          <button role="radio" aria-checked={v.rail.side === 'left'} onClick={() => v.act.rail({ side: 'left' })}>Left</button>
+          <button role="radio" aria-checked={v.rail.side === 'right'} onClick={() => v.act.rail({ side: 'right' })}>Right</button>
+        </div>
+        <label className="ph">Width <select value={Math.round(v.rail.width * 100)} onChange={(e) => v.act.rail({ width: Number(e.target.value) / 100 })}>{[20, 25, 30, 35, 40].map((n) => <option key={n} value={n}>{n}%</option>)}</select></label>
+      </div>
     </div>
   );
 }

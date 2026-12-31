@@ -11,6 +11,7 @@ import (
 
 	"github.com/chamodshehanka/vibedj/internal/crowd"
 	"github.com/chamodshehanka/vibedj/internal/crowdweb"
+	"github.com/chamodshehanka/vibedj/internal/djremote"
 	"github.com/chamodshehanka/vibedj/internal/remote"
 )
 
@@ -65,12 +66,15 @@ func (s *Server) RemoteHandler() http.Handler {
 // PhoneHandler is everything phones can reach on this computer: the vote page when voting is on (hub is set),
 // and the host's remote when it is on. Nothing else.
 func (s *Server) PhoneHandler(hub *crowd.Hub) http.Handler {
-	var votes, rem http.Handler
+	var votes, rem, dj http.Handler
 	if hub != nil {
 		votes = s.CrowdHandler(hub)
 	}
 	if s.Remote != nil {
 		rem = s.RemoteHandler()
+	}
+	if s.DJ != nil {
+		dj = s.DJHandler()
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
@@ -82,6 +86,12 @@ func (s *Server) PhoneHandler(hub *crowd.Hub) http.Handler {
 				return
 			}
 			rem.ServeHTTP(w, r)
+		case djremote.Routes(p):
+			if dj == nil {
+				http.Error(w, "Not found", 404)
+				return
+			}
+			dj.ServeHTTP(w, r)
 		case votes != nil:
 			votes.ServeHTTP(w, r)
 		case read && (p == "/favicon.svg" || strings.HasPrefix(p, "/_next/static/")) && !strings.Contains(p, ".."):

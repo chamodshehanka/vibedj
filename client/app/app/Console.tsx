@@ -81,6 +81,13 @@ export function Console() {
         <p><small id="remurl"></small></p>
         <p>If the code was seen by the wrong person, make a new one: phones holding the old one stop working at once.</p>
         <button id="remnew">Make a new code</button> <button id="remshut">Close</button></dialog>
+      <dialog id="djdlg" aria-labelledby="djh"><h2 id="djh">DJ remote</h2>
+        <p>Scan this with your iPad or phone to mix from anywhere in the venue: decks, EQ, faders, cues, the library, autopilot, the stage screen and votes. It is the whole console, so keep this code to yourself.</p>
+        <div id="djqr" aria-hidden="true"></div>
+        <p><small id="djurl"></small></p>
+        <p id="djwho" role="status"></p>
+        <p>The code stays the same when VibeDJ restarts, so your iPad keeps working. If someone else saw it, make a new one: the old one stops working at once.</p>
+        <button id="djnew">Make a new code</button> <button id="djshut">Close</button></dialog>
       <aside id="lib" hidden aria-label="Music library">
       <div className="lh"><h2>Library</h2><span id="lcount"></span><button id="lclose">Close</button></div>
       <div className="lt"><label className="sr" htmlFor="lq">Search songs</label><input id="lq" type="search" autoComplete="off" placeholder="Search artist, title or folder" /><label className="chk"><input type="checkbox" id="lmatch" /> Near the playing BPM</label><button id="lrescan">Rescan</button></div>

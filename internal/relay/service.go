@@ -19,8 +19,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/chamodshehanka/vibedj/internal/checkin"
 	"github.com/chamodshehanka/vibedj/internal/crowd"
 	"github.com/chamodshehanka/vibedj/internal/crowdweb"
+	"github.com/chamodshehanka/vibedj/internal/djremote"
 	"github.com/chamodshehanka/vibedj/internal/remote"
 )
 
@@ -45,12 +47,30 @@ type Pull struct {
 	Reactions []int       `json:"reactions"`
 	// Remote holds the host's button presses since the last pull.
 	Remote []remote.Action `json:"remote,omitempty"`
+	// DJ holds what the DJ remote sent that the stream has not carried yet.
+	DJ *HostMsg `json:"dj,omitempty"`
+	// Watching says a DJ page is open, so the laptop should send the decks.
+	Watching bool `json:"watching,omitempty"`
+	// Checkins are the check-in wall's changes since the laptop's cursor, when the wall is on.
+	Checkins *checkin.Feed `json:"checkins,omitempty"`
 }
 
 // PullIn is what the laptop sends with each pull.
 type PullIn struct {
 	// Remote is set while the host's remote is on.
 	Remote *RemoteOut `json:"remote,omitempty"`
+	// DJ is set while the DJ remote is on. Only the hash is used.
+	DJ *RemoteOut `json:"dj,omitempty"`
+	// Checkin is the laptop's place in the check-in feed.
+	Checkin *Cursor `json:"checkin,omitempty"`
+	// Hide takes names off the check-in wall.
+	Hide []string `json:"hide,omitempty"`
+}
+
+// Cursor is a place in the check-in feed.
+type Cursor struct {
+	Instance string `json:"instance"`
+	Seq      int64  `json:"seq"`
 }
 
 // RemoteOut lets the service check the remote's key, by its hash only, and show the laptop's status.
@@ -76,6 +96,24 @@ type Service struct {
 	remoteAt     time.Time
 	remoteQueue  []remote.Action
 	remoteH      *remote.Handler
+
+	// The DJ remote.
+	djOn      bool
+	djHash    [32]byte
+	djH       *djremote.Handler
+	djLive    *djremote.Broadcaster
+	djSeen    *remote.Key
+	djStream  bool
+	streamGen int
+	hostQ     HostMsg
+	wake      chan struct{}
+	calls     map[string]chan Reply
+	pulledAt  time.Time
+	hostQAt   time.Time // when the oldest thing in hostQ was queued
+
+	// The check-in wall, when CHECKIN_KEYS is set.
+	checkins *checkin.Store
+	checkinH *checkin.Handler
 }
 
 // NewService needs a long random key, shared only with the DJ's laptop.
@@ -90,7 +128,17 @@ func NewService(key string) (*Service, error) {
 	s.hub.PerIP = crowd.PerIPShared
 	s.phones = &crowdweb.Handler{Hub: s.hub, Theme: s.themeJS, Logo: s.logo, IP: clientIP}
 	s.remoteH = &remote.Handler{Allow: s.remoteAllow, Do: s.remoteDo, Status: s.remoteState}
+	s.wake = make(chan struct{}, 1)
+	s.calls = map[string]chan Reply{}
+	s.djLive = &djremote.Broadcaster{}
+	s.djH = &djremote.Handler{Allow: s.djAllow, Do: s.enqueue, Call: s.call, Live: s.djLive}
 	return s, nil
+}
+
+// Checkins turns on the check-in wall, for the registration desks with these keys.
+func (s *Service) Checkins(keys checkin.Keys) {
+	s.checkins = checkin.NewStore()
+	s.checkinH = &checkin.Handler{Store: s.checkins, Keys: keys, Changed: s.poke}
 }
 
 // Close stops the service's background work.
@@ -110,6 +158,18 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.remoteH.ServeHTTP(w, r)
 		return
 	}
+	if djremote.Routes(r.URL.Path) {
+		s.djH.ServeHTTP(w, r)
+		return
+	}
+	if checkin.Routes(r.URL.Path) {
+		if s.checkinH == nil {
+			reply(w, 404, map[string]string{"error": "the check-in wall is off: set CHECKIN_KEYS on the service"})
+			return
+		}
+		s.checkinH.ServeHTTP(w, r)
+		return
+	}
 	if !strings.HasPrefix(r.URL.Path, "/api/host/") {
 		s.phones.ServeHTTP(w, r)
 		return
@@ -119,11 +179,17 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, 401, map[string]string{"error": "wrong key"})
 		return
 	}
+	if r.URL.Path == "/api/host/stream" && r.Method == http.MethodGet {
+		s.stream(w, r)
+		return
+	}
 	if r.Method != http.MethodPost {
 		reply(w, 405, map[string]string{"error": "use POST"})
 		return
 	}
 	switch r.URL.Path {
+	case "/api/host/live":
+		s.live(w, r)
 	case "/api/host/pull":
 		var in PullIn
 		if raw, _ := io.ReadAll(io.LimitReader(r.Body, 64<<10+1)); len(raw) > 0 && (len(raw) > 64<<10 || json.Unmarshal(raw, &in) != nil) {
@@ -143,8 +209,36 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		acts := s.remoteQueue
 		s.remoteQueue = nil
+		s.djOn = false
+		if in.DJ != nil {
+			if h, err := hex.DecodeString(in.DJ.Hash); err == nil && len(h) == 32 {
+				s.djOn = true
+				copy(s.djHash[:], h)
+			}
+		}
+		s.pulledAt = time.Now()
+		var dj *HostMsg
+		// The stream normally carries these at once. If it has not, it may be stuck: send them now.
+		if !s.hostQ.empty() && (!s.djStream || time.Since(s.hostQAt) > 1500*time.Millisecond) {
+			m := s.hostQ
+			s.hostQ, s.hostQAt, dj = HostMsg{}, time.Time{}, &m
+		} else {
+			s.hostQ.Poke = false // this pull is the one it asked for
+		}
 		s.mu.Unlock()
-		reply(w, 200, Pull{Instance: s.instance, Poll: s.hub.State(""), Reactions: re, Remote: acts})
+		out := Pull{Instance: s.instance, Poll: s.hub.State(""), Reactions: re, Remote: acts, DJ: dj, Watching: s.djLive.Watching()}
+		if s.checkins != nil {
+			for _, id := range in.Hide {
+				s.checkins.Hide(id)
+			}
+			var c Cursor
+			if in.Checkin != nil {
+				c = *in.Checkin
+			}
+			f := s.checkins.Since(c.Instance, c.Seq)
+			out.Checkins = &f
+		}
+		reply(w, 200, out)
 	case "/api/host/poll":
 		var b struct {
 			Labels  []string `json:"labels"`

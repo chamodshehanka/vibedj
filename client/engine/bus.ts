@@ -2,6 +2,7 @@
 import type { Step } from './types';
 import type { SetSong, Status } from './autopilot';
 import type { VisualChoice, VisualName } from './visual-names';
+import type { Rail } from './wall';
 
 /** What the autopilot card shows, and what its buttons do. */
 export interface PilotView {
@@ -31,7 +32,11 @@ export interface StageView {
   every: number;
   message: string;
   big: boolean;
+  /** The check-in wall beside the visuals, and who came in last. */
+  rail: Rail;
+  checkins: { on: boolean; total: number; latest: string[] };
   act: {
+    rail(r: Partial<Rail>): void;
     choose(c: VisualChoice): void;
     auto(list: VisualName[]): void;
     every(bars: number): void;

@@ -14,6 +14,7 @@ import (
 
 	"github.com/chamodshehanka/vibedj/internal/crowd"
 	"github.com/chamodshehanka/vibedj/internal/crowdweb"
+	"github.com/chamodshehanka/vibedj/internal/djremote"
 	"github.com/chamodshehanka/vibedj/internal/relay"
 	"github.com/chamodshehanka/vibedj/internal/remote"
 	"github.com/chamodshehanka/vibedj/internal/theme"
@@ -55,11 +56,26 @@ func (s *Server) EnableCloudCrowd(ctx context.Context, base, key string) error {
 		}
 		c.OnRemote = func(a remote.Action) { _, _ = s.RemoteDo(a) }
 	}
+	if s.DJ != nil {
+		c.DJ = func() *relay.RemoteOut { return &relay.RemoteOut{Hash: s.DJ.Hash()} }
+		c.OnDJ = func(a djremote.Action) { _ = s.DJDo(a) }
+		c.OnCall = s.DJCall
+	}
+	if s.Checkins != nil {
+		c.Checkins = s.Checkins
+		c.OnCheckins = s.pushCheckins
+		c.Hide = s.takeHidden
+	}
 	if err := c.Connect(ctx); err != nil {
 		s.CrowdURLs = nil
 		return err
 	}
 	s.Crowd = c
+	if s.DJ != nil {
+		s.dj.mu.Lock()
+		s.dj.upstream = c
+		s.dj.mu.Unlock()
+	}
 	return nil
 }
 

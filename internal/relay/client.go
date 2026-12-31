@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -14,7 +15,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/chamodshehanka/vibedj/internal/checkin"
 	"github.com/chamodshehanka/vibedj/internal/crowd"
+	"github.com/chamodshehanka/vibedj/internal/djremote"
 	"github.com/chamodshehanka/vibedj/internal/remote"
 )
 
@@ -29,7 +32,24 @@ type Client struct {
 	Remote   func() *RemoteOut
 	OnRemote func(remote.Action)
 
+	// DJ, when set, gives the DJ remote's key hash, or nil while it is off. OnDJ gets each press, at once
+	// over a stream; OnCall answers the DJ page's questions.
+	DJ     func() *RemoteOut
+	OnDJ   func(djremote.Action)
+	OnCall func(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error)
+
+	// Checkins, when set, keeps the check-in wall, and OnCheckins hears what changed. Hide gives names the DJ
+	// took off the wall since the last pull.
+	Checkins   *checkin.Mirror
+	OnCheckins func(checkin.Change)
+	Hide       func() []string
+
 	http     *http.Client
+	long     *http.Client
+	now      chan struct{} // pull now
+	watching bool
+	pending  *LiveIn // news for the DJ pages waiting to go, newest decks only
+	sendNow  chan struct{}
 	mu       sync.Mutex
 	last     crowd.State
 	instance string
@@ -51,6 +71,9 @@ func (c *Client) Connect(ctx context.Context) error {
 		return errors.New("set VIBEDJ_CROWD_KEY to the service's key")
 	}
 	c.http = &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	c.long = &http.Client{CheckRedirect: c.http.CheckRedirect}
+	c.now = make(chan struct{}, 1)
+	c.sendNow = make(chan struct{}, 1)
 	first, cancel := context.WithTimeout(ctx, 20*time.Second) // a cold start can take a few seconds
 	defer cancel()
 	var p Pull
@@ -69,8 +92,86 @@ func (c *Client) Connect(ctx context.Context) error {
 		c.finished = p.Poll.ID // an old vote, already dealt with
 	}
 	c.pushLook(ctx, p.Instance)
+	c.took(ctx, p)
 	go c.loop(ctx)
+	if c.DJ != nil {
+		go c.listen(ctx)
+		go c.sender(ctx)
+	}
 	return nil
+}
+
+// QueueLive sends news for the DJ pages soon, without waiting. Decks sent before the last ones went are
+// replaced: only the newest matter.
+func (c *Client) QueueLive(in LiveIn) {
+	c.mu.Lock()
+	if c.pending == nil {
+		c.pending = &LiveIn{}
+	}
+	p := c.pending
+	if len(in.Live) > 0 {
+		p.Live = in.Live
+	}
+	for d, w := range in.Waves {
+		if p.Waves == nil {
+			p.Waves = map[string]json.RawMessage{}
+		}
+		p.Waves[d] = w
+	}
+	p.Acks = append(p.Acks, in.Acks...)
+	if len(p.Acks) > 50 {
+		p.Acks = p.Acks[len(p.Acks)-50:]
+	}
+	p.Replies = append(p.Replies, in.Replies...)
+	if len(p.Replies) > 20 {
+		p.Replies = p.Replies[len(p.Replies)-20:]
+	}
+	if len(in.Checkins) > 0 {
+		p.Checkins = in.Checkins
+	}
+	c.mu.Unlock()
+	if c.sendNow == nil {
+		return // not connected
+	}
+	select {
+	case c.sendNow <- struct{}{}:
+	default:
+	}
+}
+
+func (c *Client) sender(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-c.sendNow:
+		}
+		c.mu.Lock()
+		p := c.pending
+		c.pending = nil
+		c.mu.Unlock()
+		if p == nil {
+			continue
+		}
+		if _, err := c.SendLive(ctx, *p); err != nil && ctx.Err() == nil {
+			// Keep the acks and answers for the next try; the decks will be new by then anyway.
+			c.mu.Lock()
+			if c.pending == nil {
+				c.pending = &LiveIn{}
+			}
+			c.pending.Acks = append(p.Acks, c.pending.Acks...)
+			c.pending.Replies = append(p.Replies, c.pending.Replies...)
+			if c.pending.Waves == nil {
+				c.pending.Waves = p.Waves
+			}
+			c.mu.Unlock()
+			time.Sleep(time.Second)
+			select {
+			case c.sendNow <- struct{}{}:
+			default:
+			}
+		}
+	}
 }
 
 func (c *Client) loop(ctx context.Context) {
@@ -80,6 +181,7 @@ func (c *Client) loop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-time.After(time.Second):
+		case <-c.now:
 		}
 		var p Pull
 		if err := c.post(ctx, "/api/host/pull", c.pullIn(), &p); err != nil {
@@ -102,14 +204,169 @@ func (c *Client) loop(ctx context.Context) {
 				}
 			}
 		}
+		c.took(ctx, p)
 	}
 }
 
-func (c *Client) pullIn() PullIn {
-	if c.Remote == nil {
-		return PullIn{}
+// took handles the parts of a pull that are not the vote: DJ presses the stream missed, and check-ins.
+func (c *Client) took(ctx context.Context, p Pull) {
+	c.mu.Lock()
+	c.watching = p.Watching
+	c.mu.Unlock()
+	if p.DJ != nil {
+		c.handle(ctx, *p.DJ)
 	}
-	return PullIn{Remote: c.Remote()}
+	if c.Checkins != nil && p.Checkins != nil {
+		if ch := c.Checkins.Merge(*p.Checkins); ch != nil && c.OnCheckins != nil {
+			c.OnCheckins(*ch)
+		}
+	}
+}
+
+// Watching says whether a DJ page is open on the service, as of the last pull.
+func (c *Client) Watching() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.watching }
+
+func (c *Client) pullIn() PullIn {
+	var in PullIn
+	if c.Remote != nil {
+		in.Remote = c.Remote()
+	}
+	if c.DJ != nil {
+		in.DJ = c.DJ()
+	}
+	if c.Checkins != nil {
+		inst, seq := c.Checkins.Cursor()
+		in.Checkin = &Cursor{Instance: inst, Seq: seq}
+		if c.Hide != nil {
+			in.Hide = c.Hide()
+		}
+	}
+	return in
+}
+
+// handle carries out what the service passed on.
+func (c *Client) handle(ctx context.Context, m HostMsg) {
+	if c.OnDJ != nil {
+		for _, a := range m.Acts {
+			if a.Check() == nil {
+				c.OnDJ(a) // in order: a fader's moves must not overtake each other
+			}
+		}
+	}
+	for _, q := range m.Calls {
+		go func(q Call) {
+			r := Reply{ID: q.ID}
+			if c.OnCall == nil || !djremote.CallMethods[q.Method] {
+				r.Error = "the laptop cannot answer that"
+			} else if body, err := c.OnCall(ctx, q.Method, q.Params); err != nil {
+				r.Error = err.Error()
+			} else {
+				r.Body = body
+			}
+			c.QueueLive(LiveIn{Replies: []Reply{r}})
+		}(q)
+	}
+	if m.Poke {
+		select {
+		case c.now <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// SendLive posts news for the DJ pages, and says whether one is open.
+func (c *Client) SendLive(ctx context.Context, in LiveIn) (bool, error) {
+	var out struct {
+		Watching bool `json:"watching"`
+	}
+	if err := c.post(ctx, "/api/host/live", in, &out); err != nil {
+		return false, err
+	}
+	c.mu.Lock()
+	c.watching = out.Watching
+	c.mu.Unlock()
+	return out.Watching, nil
+}
+
+// listen keeps the stream from the service open, so DJ presses arrive at once. When it is down, pulls carry
+// them a second late.
+func (c *Client) listen(ctx context.Context) {
+	wait := time.Second
+	for ctx.Err() == nil {
+		start := time.Now()
+		err := c.stream(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if time.Since(start) > 30*time.Second {
+			wait = time.Second
+		}
+		if err != nil {
+			log.Printf("The DJ remote's link to the service dropped (%v). Trying again in %s.", err, wait)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = min(wait*2, 15*time.Second)
+	}
+}
+
+func (c *Client) stream(ctx context.Context) error {
+	sctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	req, err := http.NewRequestWithContext(sctx, http.MethodGet, c.Base+"/api/host/stream", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("authorization", "Bearer "+c.Key)
+	req.Header.Set("accept", "text/event-stream")
+	res, err := c.long.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		return &statusError{res.StatusCode, "the voting service answered " + res.Status}
+	}
+	// The service writes at least every 15 seconds. Silence for longer means the link is dead.
+	alive := make(chan struct{}, 1)
+	go func() {
+		t := time.NewTimer(40 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-sctx.Done():
+				return
+			case <-alive:
+				t.Reset(40 * time.Second)
+			case <-t.C:
+				cancel()
+				return
+			}
+		}
+	}()
+	sc := bufio.NewScanner(res.Body)
+	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	for sc.Scan() {
+		select {
+		case alive <- struct{}{}:
+		default:
+		}
+		line := sc.Text()
+		if !strings.HasPrefix(line, "data: ") {
+			continue
+		}
+		var m HostMsg
+		if json.Unmarshal([]byte(line[6:]), &m) == nil {
+			c.handle(ctx, m)
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return err
+	}
+	return errors.New("the stream ended")
 }
 
 // take tells the console what changed since the last pull.

@@ -1,6 +1,7 @@
 // What the console tells the stage screen, about 20 times a second, over a BroadcastChannel named "vibedj-stage".
 
 import type { VisualChoice, VisualName } from './visual-names';
+import type { Person, Rail } from './wall';
 
 export interface StageDeck {
   name: string;
@@ -41,10 +42,14 @@ export type StageMsg =
       /** Scenes auto mode goes through (empty: the theme's), and how many bars each stays. */
       auto?: string[]; every?: number;
       /** The console's version: a stage screen left open from an older one reloads itself. */
-      v?: string }
+      v?: string;
+      /** The check-in wall beside the visuals. */
+      rail?: Rail }
   /** Fire the drop on the stage screen now. */
   | { kind: 'drop' }
   /** From the stage screen: what it shows right now, so the console can say so. */
   | { kind: 'showing'; scene: VisualName | 'off'; choice: VisualChoice; auto: VisualName[]; available: VisualName[] }
   | { kind: 'crowd'; poll: CrowdPoll | null; reactions?: number[]; final?: boolean; emojis: string[] }
+  /** Who has checked in at the registration desk. reset replaces the whole wall. */
+  | { kind: 'checkins'; people: Person[]; removed: string[]; total: number; reset?: boolean }
   | { kind: 'hello' };

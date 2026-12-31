@@ -212,17 +212,55 @@ When phones can't reach your laptop, run the small voting service in this repo o
 ```bash
 export VIBEDJ_CROWD_KEY=$(openssl rand -hex 24)     # keep this: your laptop needs it too
 gcloud run deploy vibedj-crowd --source . --region asia-south1 --allow-unauthenticated \
-  --min-instances 1 --max-instances 1 --concurrency 1000 --cpu 1 --memory 256Mi \
+  --min-instances 1 --max-instances 1 --concurrency 1000 --cpu 1 --memory 256Mi --timeout 3600 \
   --set-env-vars CROWD_KEY=$VIBEDJ_CROWD_KEY
 
 vibedj --crowd-cloud https://YOUR-SERVICE.run.app
 ```
 
 - Save the address with `vibedj config set crowdCloud https://...`; then `vibedj --crowd` uses it. `--crowd-cloud off` goes back to Wi-Fi voting. If the service can't be reached at start, VibeDJ uses Wi-Fi voting by itself.
+- `--timeout 3600` lets the DJ remote's live link stay open; both ends reconnect by themselves before it runs out. For the [check-in wall](#check-in-wall), add `CHECKIN_KEYS` to `--set-env-vars`.
 - Keep `--max-instances 1`: the vote is held in memory, so a second copy would count separately. A restart loses only the vote that is open.
 - The service sees vote choices, emoji and your theme and logo. Your music, decks and AI keys stay on the laptop. Opening a vote or reading results needs the key.
 - Votes are one per browser. A whole hall can share one address, so the limit per address is high and a determined person could vote more than once.
 - After the event: `gcloud run services delete vibedj-crowd --region asia-south1`.
+
+## Check-in wall
+
+On a very wide LED wall, the visuals can leave a part of the screen to a welcome wall: the event's logo, "Welcome to DevFest", a running count ("412 in the room") and the name of each person as the registration desk checks them in. Names come in one at a time, with the newest on top.
+
+1. Make a key for each registration desk and give it to the voting service:
+
+   ```bash
+   gcloud run services update vibedj-crowd --region asia-south1 \
+     --update-env-vars CHECKIN_KEYS=desk1:$(openssl rand -hex 24),desk2:$(openssl rand -hex 24)
+   ```
+
+2. Start VibeDJ with `--checkin` (it needs `--crowd-cloud`), and turn on **Show beside the visuals** in the Stage card, or the Stage tab of the DJ remote. Pick the left or right side and a width of 20 to 40%. The vote QR code moves to the bottom of the wall.
+
+3. The registration desk checks people in with its key, from its own app or a script:
+
+   ```bash
+   curl https://YOUR-SERVICE.run.app/api/checkin -H "Authorization: Bearer DESK_KEY" \
+     -H "content-type: application/json" -d '{"name": "Nimal Perera", "ticket": "T-1042"}'
+   # {"ok":true,"id":"4f1a2b-17","name":"Nimal Perera","total":17,"again":false}
+
+   curl https://YOUR-SERVICE.run.app/api/checkin/undo -H "Authorization: Bearer DESK_KEY" -H "content-type: application/json" -d '{"ticket": "T-1042"}'
+   curl https://YOUR-SERVICE.run.app/api/checkin/stats -H "Authorization: Bearer DESK_KEY"
+   ```
+
+   Or from an AI agent, through MCP. In Claude Code:
+
+   ```bash
+   claude mcp add --transport http devfest-checkin https://YOUR-SERVICE.run.app/mcp --header "Authorization: Bearer DESK_KEY"
+   ```
+
+   It has three tools: `check_in` (a name and an optional ticket), `undo_check_in` and `checkin_count`.
+
+- Only the name is shown. Names are cleaned (no control or invisible characters, at most 40 letters) and are kept only in memory, on the service and on the laptop: they are never written to disk or to the event log. Deleting the service after the event deletes them.
+- A ticket scanned twice counts once and is not shown again. Each desk is limited to 5 check-ins a second.
+- A desk key opens only the check-in routes. It can't reach the votes, the host remote or the DJ remote, and their keys can't check people in.
+- **Hide** in the DJ remote's Check-ins tab takes a name off the screen, for example one that is misspelt, and the person still counts.
 
 ## Autopilot: play a whole set by itself
 
@@ -310,6 +348,25 @@ Start VibeDJ with `--remote` and press **Remote** in the console's footer. The e
 - **Make a new code** in the same dialog revokes the old one at once, for example if a guest photographed it.
 - It works on the same Wi-Fi (it shares the vote page's port, 4243, and needs the same firewall permission). With `--crowd-cloud` it also works through your voting service, from any network; the service only ever sees a hash of the key.
 - Each press is carried out once, even if a weak signal makes the phone send it again, and every press is written to the event log.
+
+### The DJ remote: mix from an iPad or phone
+
+When you can't be at the laptop, for example because you are at the registration desk, `--dj-remote` puts the whole console on an iPad or a phone:
+
+```bash
+vibedj --crowd-cloud https://YOUR-SERVICE.run.app --dj-remote --checkin
+```
+
+Press **DJ remote** in the settings drawer and scan the QR code. On an iPad held sideways you get both decks and the mixer: waveforms (tap to jump), play, cue, sync, loops, 8 hot cues (hold to clear), tempo, hi, mid, low, filter and volume for each deck, the crossfader and master. A phone shows one deck at a time with an A/B switch. The other tabs hold the **Library** (search, load onto A or B), **Autopilot** (start a set, carry on, pause for a speech, next song, start a part, skip, lock and move the next songs), **Stage** (scenes, drop, messages, the check-in wall), **Crowd** (open and close a vote) and **Check-ins**.
+
+- It goes through your voting service, so neither the laptop nor the iPad needs to reach the other, and the laptop opens no port to the venue. Presses reach the console in about the time of one round trip to the service. The console sends the decks to the iPad ten times a second, only while a DJ page is open, and the playheads move smoothly in between.
+- Every control sets a value, so a dropped connection never leaves a knob turning. A control moved on the iPad takes it back from autopilot, Auto mix or a plan, as a touch on the laptop does. The laptop's own controls keep working; the last one moved wins.
+- Its key is separate from the host remote's, the voting service's and the registration desks'. It is kept in `~/.config/vibedj/dj-remote.key`, readable only by you, so the iPad keeps working when VibeDJ restarts. **Make a new code** revokes it at once, and an iPad with the old code stops seeing the decks within a second.
+- Each press is carried out once, even if the iPad sends it again, and every press (not each fader move) is written to the event log.
+- Without `--crowd-cloud` it works on the same Wi-Fi, on the vote page's port.
+- Keep the console's tab open on the laptop. The decks and the audio are there; the iPad is a remote for them.
+
+See [docs/event-day.md](docs/event-day.md) for a checklist for the day.
 
 ### Safe to leave alone
 
