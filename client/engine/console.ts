@@ -5,10 +5,11 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import * as AU from './audio';
 import { clean, RULES, findDrops, digits } from './brain';
 import { loudness, trimFor } from './analysis';
-import { bus, lasts, type LyricStyle, type LyricsView } from './bus';
+import { bus, lasts, type LyricStyle, type LyricsView, type PilotView } from './bus';
 import { findMatches, lineAt, nextAfter, type LyricLine, type LyricMatch, type Lyrics } from './lyrics';
 import { THEMES, applyCss, current } from './themes';
 import type { CrowdPoll, StageMsg } from './stage-feed';
+import { cleanRail, type Person, type Rail } from './wall';
 import { DEFAULT_AUTO, VISUALS, isVisual, type VisualChoice, type VisualName } from './visual-names';
 import type {
   AnalyzeResult, AutoMix, Control, ControlKey, Deck, DeckId, LibrarySong, PhonesMode, Plan, PlayerMsg,
@@ -907,7 +908,10 @@ type AgentCmd =
   | { t: 'preflight'; cid: number; set: string }
   | { t: 'master'; cid: number; value: number }
   | { t: 'say'; cid: number; text: string }
-  | { t: 'crowd'; cid?: undefined; poll: CrowdPoll | null; reactions?: number[]; final?: boolean; url?: string };
+  | { t: 'crowd'; cid?: undefined; poll: CrowdPoll | null; reactions?: number[]; final?: boolean; url?: string }
+  /** From the DJ remote. Control moves come without a cid: nobody waits for them. */
+  | { t: 'dj'; cid?: number; a: DJAction }
+  | { t: 'checkin'; cid?: undefined; people: Person[]; removed: string[]; total: number; reset?: boolean };
 if (LOCAL) {
   $('libbtn').hidden = false; $('libbtn').onclick = () => toggleLib(); $('lclose').onclick = () => toggleLib(false); $('lrescan').onclick = () => void getSongs(true);
   $('lq').addEventListener('input', drawLib); $('lmatch').addEventListener('change', drawLib);
@@ -916,20 +920,16 @@ if (LOCAL) {
   const heard = async (m: MessageEvent<string>) => {
     let c: AgentCmd; try { c = JSON.parse(m.data) as AgentCmd; } catch { return; }
     if (c.t === 'crowd') { crowdEvent(c); return; }
+    if (c.t === 'checkin') { checkinEvent(c); return; }
     const ack = (ok: boolean, msg: string) => { api('/api/ack', { cid: c.cid, ok, msg }).catch(() => {}); };
+    if (c.t === 'dj') { const r = await djDo(c.a).catch((e: Error) => ({ ok: false, msg: e.message })); if (c.cid) ack(r.ok, r.msg); return; }
     if (c.t === 'plan') {
       const p = clean(c.plan); if (!p.steps.length) return ack(false, 'The plan had no steps the console could use.');
       await arm(p, bus.start({ who: 'Your agent', text: p.say || 'A move from your agent', stage: 'ready' })); const w = plan as Running | null, waits = !!(w && !w.run);
       say((p.say || 'Your agent sent a move.') + (waits ? ' Press Go (space bar) on the beat.' : ''));
       ack(true, waits ? 'Ready. The DJ presses Go to fire it.' : 'Running ' + p.steps.length + ' steps.');
     }
-    if (c.t === 'load') {
-      if (!isDeck(c.deck)) return ack(false, 'Use deck a or b.');
-      const k = S[c.deck];
-      if (k.on) return ack(false, 'Deck ' + c.deck + ' is playing. Load onto the other deck, or pause this one first.');
-      if (!songs.length) await getSongs(); const id = c.id, s = songs.find((x) => x.id === id); if (!s) return ack(false, 'That song is not in the library.');
-      ack(true, 'Loading ' + s.title + ' onto deck ' + c.deck + '. Its BPM and drop pads appear in get_state in a few seconds.'); void fromLibrary(k, s);
-    }
+    if (c.t === 'load') { const r = await loadSong(c.deck, c.id, ' Its BPM and drop pads appear in get_state in a few seconds.'); ack(r.ok, r.msg); }
     // Typed in the terminal: the same as typing it in the prompt box here. The answer is what this page says.
     if (c.t === 'say') { await ask(String(c.text).slice(0, 500)); ack(true, $('say').textContent || 'Done.'); }
     if (c.t === 'go') { if (plan && !plan.run) { void go(true); ack(true, 'Fired on the next beat.'); } else ack(false, 'No plan is waiting for Go.'); }
@@ -954,6 +954,15 @@ if (LOCAL) {
   };
   listen();
   setInterval(() => { if (document.visibilityState !== 'hidden' || S.a.on || S.b.on) api('/api/state', { ...facts(), autopilot: pilot.state === 'off' ? null : { ...pilot.status(), speech: !!speech }, master: S.master }).catch(() => {}); }, 1500);
+}
+
+/** Loads a library song onto a deck that is not playing, for agents and the DJ remote. */
+async function loadSong(deck: string, id: string, more = ''): Promise<{ ok: boolean; msg: string }> {
+  if (!isDeck(deck)) return { ok: false, msg: 'Use deck a or b.' };
+  const k = S[deck];
+  if (k.on) return { ok: false, msg: 'Deck ' + deck.toUpperCase() + ' is playing. Load onto the other deck, or pause this one first.' };
+  if (!songs.length) await getSongs(); const s = songs.find((x) => x.id === id); if (!s) return { ok: false, msg: 'That song is not in the library.' };
+  void fromLibrary(k, s); return { ok: true, msg: 'Loading ' + s.title + ' onto deck ' + deck.toUpperCase() + '.' + more };
 }
 
 /* ---------- crowd voting (vibedj --crowd) ---------- */
@@ -1278,6 +1287,14 @@ function saveProgress(now: number) {
   if (LOCAL) api('/api/autopilot/progress', p).catch(() => {});
 }
 /** Loads the song autopilot was playing, starts it where it was, and carries on with the set. */
+/** Where autopilot was, if it was playing in the last 12 hours. */
+async function lastProgress(): Promise<Progress | null> {
+  let p: Progress | null = null;
+  try { p = JSON.parse(localStorage.getItem('vibedj.progress') || 'null') as Progress | null; } catch { p = null; }
+  const server = await api<Progress>('/api/autopilot/progress').catch(() => null);
+  if (server && (!p || server.at > p.at)) p = server;
+  return p && p.file && Date.now() - p.at <= 12 * 3600e3 ? p : null;
+}
 async function carryOn(p: Progress) {
   let set: PlaySet; try { set = await getSet(p.file); } catch (e) { note('error', 'Could not carry on: ' + (e as Error).message); return; }
   await awake();
@@ -1290,11 +1307,7 @@ async function carryOn(p: Progress) {
 }
 if (LOCAL) {
   void (async () => {
-    let p: Progress | null = null;
-    try { p = JSON.parse(localStorage.getItem('vibedj.progress') || 'null') as Progress | null; } catch { p = null; }
-    const server = await api<Progress>('/api/autopilot/progress').catch(() => null);
-    if (server && (!p || server.at > p.at)) p = server;
-    if (!p || !p.file || Date.now() - p.at > 12 * 3600e3) return;
+    const p = await lastProgress(); if (!p) return;
     const mins = Math.round((Date.now() - p.at) / 60000), cp = p;
     bus.toast({ id: 'carry', kind: 'info', ms: 0, title: 'Carry on with ' + p.file + '?', text: 'Autopilot was playing it ' + (mins < 1 ? 'just now' : mins + (mins === 1 ? ' minute' : ' minutes') + ' ago') + '. One click starts the same song where it was, with the same history.', action: { label: 'Carry on', run: () => void carryOn(cp) } });
   })();
@@ -1423,6 +1436,25 @@ try {
   if (autoNow.length) for (const n of THEME_AUTO) if (!known.includes(n) && !autoNow.includes(n)) autoNow.push(n);
   if ([4, 8, 16, 32, 64].includes(Number(o.every))) everyNow = Number(o.every);
 } catch { /* storage blocked */ }
+/** The check-in wall beside the visuals, kept for next time. */
+let railNow: Rail = cleanRail(null);
+try { railNow = cleanRail(JSON.parse(localStorage.getItem('vibedj.rail') || 'null')); } catch { /* storage blocked */ }
+function setRail(r: Partial<Rail>) {
+  railNow = cleanRail({ ...railNow, ...r }); try { localStorage.setItem('vibedj.rail', JSON.stringify(railNow)); } catch { /* storage blocked */ }
+  sendStage(); publishStage(); say(railNow.on ? 'Check-in wall on the ' + railNow.side + ', ' + Math.round(railNow.width * 100) + '% of the stage screen.' : 'Check-in wall off.');
+}
+/* Who has checked in, as the registration desk sends it through the cloud service. Only names, in memory. */
+let wallPeople: Person[] = [], wallTotal = 0, wallOn = false;
+function checkinEvent(c: { people: Person[]; removed: string[]; total: number; reset?: boolean }) {
+  wallOn = true;
+  const gone = new Set(c.removed);
+  wallPeople = (c.reset ? c.people : [...wallPeople, ...c.people]).filter((p) => !gone.has(p.id)).slice(-40);
+  if (c.total >= 0) wallTotal = c.total;
+  stage?.postMessage({ kind: 'checkins', people: c.people, removed: c.removed, total: wallTotal, reset: c.reset } satisfies StageMsg);
+  if (!c.reset && c.people.length === 1 && railNow.on) say('Checked in: ' + c.people[0].name + ' (' + wallTotal + ' in the room).');
+  publishStage();
+}
+if (LOCAL) api<{ enabled: boolean; people?: Person[]; total?: number }>('/api/checkins').then((r) => { if (r.enabled) checkinEvent({ people: r.people || [], removed: [], total: r.total || 0, reset: true }); }).catch(() => {});
 const keepStage = () => { try { localStorage.setItem('vibedj.stage', JSON.stringify({ auto: autoNow, every: everyNow, known: VISUALS })); } catch { /* storage blocked */ } };
 function chooseVisual(c: VisualChoice) {
   visualNow = c; sendStage(); publishStage();
@@ -1432,8 +1464,10 @@ function openStage() { window.open(asset('stage/') + location.search, 'vibedj-st
 function publishStage() {
   bus.setStage({
     choice: visualNow, showing: performance.now() - showingAt < 5000 ? showing : null, available: CAN, auto: autoNow.length ? autoNow : THEME_AUTO, themeAuto: THEME_AUTO,
-    every: everyNow, message: shoutNow, big: shoutBig,
+    every: everyNow, message: shoutNow, big: shoutBig, rail: railNow,
+    checkins: { on: wallOn, total: wallTotal, latest: wallPeople.slice(-5).reverse().map((p) => p.name) },
     act: {
+      rail: setRail,
       choose: chooseVisual,
       auto(list) { autoNow = list.filter((n) => CAN.includes(n)); if (autoNow.join() === THEME_AUTO.join()) autoNow = []; keepStage(); sendStage(); publishStage(); },
       every(bars) { everyNow = bars; keepStage(); sendStage(); publishStage(); },
@@ -1449,12 +1483,12 @@ setInterval(() => { if (showing !== null && performance.now() - showingAt > 5000
 function sendStage() {
   if (!stage) return;
   const d = (k: Deck) => ({ name: k.name, on: k.on, bpm: Math.round(bpm(k) * 100) / 100, beat: heardBeat(k), lvl: k.lvl, vol: k.vol, prompt: k.prompt || null, drops: k.song.wrap ? [] : k.song.drops || [], bands: bands(k) });
-  const l = lead(), m: StageMsg = { kind: 'state', t: Date.now(), theme: THEME.id, a: d(S.a), b: d(S.b), xf: S.xf, lead: l ? l.d : null, plan: plan ? (plan.run ? 'running' : 'waiting') : null, shout: shoutNow, big: shoutBig, visual: visualNow, crowdUrl, auto: autoNow, every: everyNow, v: process.env.NEXT_PUBLIC_VERSION };
+  const l = lead(), m: StageMsg = { kind: 'state', t: Date.now(), theme: THEME.id, a: d(S.a), b: d(S.b), xf: S.xf, lead: l ? l.d : null, plan: plan ? (plan.run ? 'running' : 'waiting') : null, shout: shoutNow, big: shoutBig, visual: visualNow, crowdUrl, auto: autoNow, every: everyNow, v: process.env.NEXT_PUBLIC_VERSION, rail: railNow };
   stage.postMessage(m);
 }
 if (stage) stage.onmessage = (e: MessageEvent<StageMsg>) => {
   const m = e.data; if (!m) return;
-  if (m.kind === 'hello') sendStage();
+  if (m.kind === 'hello') { sendStage(); if (wallOn) stage.postMessage({ kind: 'checkins', people: wallPeople, removed: [], total: wallTotal, reset: true } satisfies StageMsg); }
   if (m.kind === 'showing') { const was = showing; showing = m.scene; showingAt = performance.now(); if (was !== m.scene) publishStage(); }
 };
 /* theme menu */
@@ -1609,6 +1643,145 @@ function publishLyrics(force = false) {
   bus.setLyrics({ ...view, act: lyricAct });
 }
 
+/* ---------- the DJ remote: the whole console on an iPad or phone (vibedj --dj-remote) ----------
+   Presses arrive from the server like an agent's commands. Control moves set a value, so the newest one wins, and
+   the remote takes that control back from a plan, Auto mix or autopilot, as a touch here would. While a DJ page is
+   open, the decks go to it ten times a second, and each song's outline once. */
+interface DJAction { action: string; deck?: DeckId; key?: string; value?: number; arg?: string; nonce?: string }
+const DJ_CTL = /^(xf|master|[ab]\.(low|mid|hi|filter|vol|trim|tempo))$/;
+let djOn = false, djWant = false, djBusy = false, djLast = 0, djSaid = 0;
+const djWaves: Record<DeckId, string> = { a: '', b: '' };
+const okMsg = (msg: string) => ({ ok: true, msg }), noMsg = (msg: string) => ({ ok: false, msg });
+async function djDo(a: DJAction): Promise<{ ok: boolean; msg: string }> {
+  const v = Number(a.value ?? 0), k = a.deck && isDeck(a.deck) ? S[a.deck] : null, D = k ? 'Deck ' + k.d.toUpperCase() : '';
+  if (a.action === 'ctl') {
+    const id = String(a.key || ''); if (!DJ_CTL.test(id) || !Number.isFinite(v)) return noMsg('Unknown control.');
+    void awake();
+    if (id === 'master') S.master = clamp(v);
+    else { grab(id); write(id as ControlKey, id.endsWith('.tempo') ? clamp(v, -8, 8) : clamp(v)); }
+    AU.apply(S); dirty = true;
+    const c = ctl[id as ControlKey], now = performance.now();
+    if (c && now - djSaid > 250) { djSaid = now; say('DJ remote: ' + c.name + ' ' + c.text()); }
+    return okMsg('');
+  }
+  if (k && !k.ready && a.action !== 'load') return noMsg(D + ' has no song yet. Load one from the library.');
+  switch (a.action) {
+    case 'play': if (k!.on !== (v === 1)) await play(k!); return okMsg(D + (k!.on ? ' is playing.' : ' is paused.'));
+    case 'cue': await cueDown(k!); cueUp(k!); return okMsg(D + (k!.on ? ' is playing.' : ' is at its cue point.'));
+    case 'seek': if (k!.song.wrap) return noMsg('The demo loop has no start or end.'); seek(k!, clamp(v) * dur(k!)); dirty = true; return okMsg('');
+    case 'sync': { const ok = sync(k!); return { ok, msg: $('say').textContent || '' }; }
+    case 'loop': setLoop(k!, v === 1); return okMsg(D + (k!.loop ? ' loops ' + k!.beats + ' beats.' : ' loop off.'));
+    case 'loopsize': k!.beats = clamp(v, 0.25, 32); if (k!.loop) setLoop(k!, true); dirty = true; return okMsg('Loop length ' + k!.beats + ' beats.');
+    case 'hot': await padDown(k!, v - 1); return okMsg($('say').textContent || '');
+    case 'hotclear': padClear(k!, v - 1); return okMsg('Hot cue ' + v + ' cleared.');
+    case 'load': return loadSong(a.deck || '', a.key || '');
+    case 'automix': void autoMix(); return okMsg('Auto mix started.');
+    case 'go': if (plan && !plan.run) { void go(true); return okMsg('Fired on the next beat.'); } return noMsg('No plan is waiting for Go.');
+    case 'stop': if (!plan) return noMsg('No plan is running.'); stopPlan('The DJ remote stopped the plan. You have every control.'); return okMsg('Stopped.');
+    case 'say': if (!brain) return noMsg('No AI is set up on the laptop.'); await ask(String(a.arg || '').slice(0, 500)); return okMsg($('say').textContent || 'Done.');
+    case 'speech': return speechPause();
+    case 'resume-music': return speechResume();
+    case 'carryon': { if (pilot.state !== 'off') return noMsg('Autopilot is already on.'); const p = await lastProgress(); if (!p) return noMsg('There is no set to carry on with.'); await carryOn(p); return okMsg('Carrying on with ' + p.file + '.'); }
+    case 'autopilot': {
+      const sub = String(a.arg || '');
+      if (sub === 'queue') return queueSong(a.key);
+      if (['skip', 'lock', 'unlock', 'move', 'takeover'].includes(sub)) {
+        const pv = bus.pilot(); if (!pv || pilot.state === 'off') return noMsg('Autopilot is not on.');
+        pv.act(sub as Parameters<PilotView['act']>[0], a.key, v); return okMsg('Done.');
+      }
+      if (sub === 'start' || sub === 'rehearse') { if (a.key) $<HTMLSelectElement>('apset').value = a.key; return pilotDo(sub, a.key); }
+      if (sub === 'section') return pilotDo('section', undefined, a.key);
+      return pilotDo(sub);
+    }
+    case 'stage': {
+      const sub = String(a.arg || '');
+      if (sub === 'scene') { if (!CAN.includes(a.key as VisualName)) return noMsg('This theme has no scene called ' + a.key + '.'); chooseVisual(a.key as VisualName); return okMsg('Stage: ' + a.key + '.'); }
+      if (sub === 'auto' || sub === 'off') { chooseVisual(sub); return okMsg('Stage: ' + sub + '.'); }
+      if (sub === 'drop') { stage?.postMessage({ kind: 'drop' } satisfies StageMsg); return okMsg('Drop on the stage screen.'); }
+      if (sub === 'message') { stageMessage(a.key || '', v === 1); return okMsg(a.key ? 'On the stage screen.' : 'Message taken down.'); }
+      if (sub === 'rail') { setRail(a.key === 'on' || a.key === 'off' ? { on: a.key === 'on', ...(v ? { width: v } : {}) } : { side: a.key as Rail['side'], ...(v ? { width: v } : {}) }); return okMsg($('say').textContent || ''); }
+      return noMsg('Unknown stage action.');
+    }
+    case 'vote': {
+      if (!crowdOn) return noMsg('Phone voting is off on the laptop.');
+      if (a.arg === 'close') { await api('/api/crowd/close', {}); return okMsg('Vote closed.'); }
+      if (crowdPoll?.running) return noMsg('A vote is already open.');
+      await openVote(clamp(Math.round(v), 15, 180)); return okMsg('Vote open for ' + Math.round(v) + ' seconds.');
+    }
+  }
+  return noMsg('Unknown action.');
+}
+const r3 = (v: number) => Math.round(v * 1000) / 1000;
+function djDeck(k: Deck) {
+  return {
+    name: k.name, id: k.libId || null, ready: k.ready, wk: k.ready ? (k.libId || k.name) + ':' + k.song.len : '', on: k.on, pos: r3(fresh(k)), len: r3(dur(k)), bpm: k.song.bpm, now: r3(bpm(k)), first: r3(k.song.first), wrap: k.song.wrap,
+    low: r3(k.low), mid: r3(k.mid), hi: r3(k.hi), filter: r3(k.filter), vol: r3(k.vol), trim: r3(k.trim), tempo: r3(k.tempo), lvl: Math.round(k.lvl * 100) / 100,
+    cue: r3(k.cue), hot: k.hot.map((t) => (t === null ? null : r3(t))), loop: !!k.loop, beats: k.beats, synced: !!k.synced, drops: k.song.wrap ? [] : k.song.drops || [],
+    owned: (['low', 'mid', 'hi', 'filter', 'vol', 'tempo'] as const).filter((c) => owned(k.d + '.' + c)),
+  };
+}
+/** A song's outline in 800 columns of three bands, as base64, small enough to send once per song. */
+function djWave(k: Deck): string {
+  const m = k.song.map, n = 800, out = new Uint8Array(n * 3);
+  if (m.n) for (let x = 0; x < n; x++) {
+    const a = Math.floor(x / n * m.n), b = Math.max(a + 1, Math.floor((x + 1) / n * m.n)); let l = 0, md = 0, h = 0;
+    for (let i = a; i < b && i < m.n; i++) { l = Math.max(l, m.lo[i]); md = Math.max(md, m.mi[i]); h = Math.max(h, m.hi[i]); }
+    out[x * 3] = l; out[x * 3 + 1] = md; out[x * 3 + 2] = h;
+  }
+  let bin = ''; for (let i = 0; i < out.length; i += 4096) bin += String.fromCharCode(...out.subarray(i, i + 4096));
+  return btoa(bin);
+}
+function djLive() {
+  const job = bus.job(), sel = $<HTMLSelectElement>('apset');
+  return {
+    t: Date.now(), v: process.env.NEXT_PUBLIC_VERSION, a: djDeck(S.a), b: djDeck(S.b), xf: r3(S.xf), master: r3(S.master),
+    plan: plan ? (plan.run ? 'running' : 'waiting') : null, job: job ? { who: job.who, text: job.text, stage: job.stage, say: job.say || '' } : null,
+    pilot: pilot.state === 'off' ? null : { ...pilot.status(), speech: !!speech, upcoming: pilot.upcoming(8).map((u) => ({ id: u.song.id, title: u.song.title, artist: u.song.artist, bpm: u.song.bpm, section: u.section, locked: u.locked })) },
+    sets: [...sel.options].map((o) => o.value), set: sel.value,
+    stage: { choice: visualNow, showing: performance.now() - showingAt < 5000 ? showing : null, available: CAN, message: shoutNow, big: shoutBig, rail: railNow },
+    crowd: crowdOn ? { poll: crowdPoll } : null, checkins: wallOn ? { total: wallTotal } : null, say: $('say').textContent || '', ai: !!brain,
+  };
+}
+/** Called from logic() every 100 ms: sends the decks while a DJ page is open, and asks every 2 seconds otherwise. */
+function djTick() {
+  if (!djOn || djBusy) return;
+  const now = performance.now(); if (!djWant && now - djLast < 2000) return; djLast = now;
+  const waves: Partial<Record<DeckId, { deck: DeckId; key: string; n: number; data: string }>> = {};
+  for (const d of DECKS) {
+    const k = S[d], key = djDeck(k).wk;
+    if (djWant && key && key !== djWaves[d] && k.song.map.n) { djWaves[d] = key; waves[d] = { deck: d, key, n: 800, data: djWave(k) }; }
+  }
+  djBusy = true;
+  api<{ want: boolean }>('/api/live', { live: djLive(), waves: Object.keys(waves).length ? waves : undefined })
+    .then((r) => {
+      if (r.want && !djWant) bus.toast({ id: 'dj', kind: 'ok', title: 'DJ remote connected', text: 'Every control here still works. The last one moved wins.' });
+      if (!r.want && djWant) { djWaves.a = djWaves.b = ''; } // a page that comes back gets the outlines again
+      djWant = r.want;
+    })
+    .catch(() => {}).finally(() => { djBusy = false; });
+}
+/** Shows the DJ remote's QR code. The key is in the address's fragment; this is the only place it is shown. */
+async function showDJ(revoke = false) {
+  const r = await api<{ enabled: boolean; urls?: string[]; watching?: boolean }>(revoke ? '/api/dj-link/revoke' : '/api/dj-link', {}).catch(() => null);
+  if (!r || !r.enabled || !r.urls || !r.urls.length) { say('The DJ remote is off. Start VibeDJ with --dj-remote.'); return; }
+  const url = r.urls[0], q = qrcode(0, 'M'); q.addData(url); q.make();
+  $('djqr').innerHTML = q.createSvgTag({ cellSize: 6, margin: 3, scalable: true });
+  $('djurl').textContent = url.replace(/#.*/, '') + (r.urls.length > 1 ? ' (other addresses: ' + r.urls.slice(1).map((u) => u.replace(/#.*/, '')).join(', ') + ')' : '');
+  $('djwho').textContent = r.watching ? 'A DJ remote is connected now.' : 'No DJ remote is connected.';
+  const d = $<HTMLDialogElement>('djdlg'); if (!d.open) d.showModal();
+  if (revoke) { djWaves.a = djWaves.b = ''; bus.toast({ id: 'dj', kind: 'ok', title: 'New DJ remote code', text: 'iPads and phones with the old one no longer work.' }); }
+}
+/** Asks once whether the DJ remote is on, and again until the server answers: a remote that never hears from this
+ *  console would say the laptop is quiet. */
+function djStart(wait = 2000) {
+  api<{ enabled: boolean }>('/api/dj-link', {}, AbortSignal.timeout(5000)).then((r) => {
+    if (!r.enabled) return;
+    djOn = true; $('djremote').hidden = false; $('djremote').onclick = () => void showDJ();
+    $('djnew').onclick = () => void showDJ(true); $('djshut').onclick = () => $<HTMLDialogElement>('djdlg').close();
+  }).catch(() => { setTimeout(() => djStart(Math.min(wait * 2, 30000)), wait); });
+}
+if (LOCAL) djStart();
+
 let last = performance.now(), frame = 0, lastLogic = 0, lastDog = 0, moving = false;
 /** Everything that has to happen on time: deck positions, Auto mix, plans and autopilot. It runs on each report from the
  *  audio thread, on a timer in a worker and on each frame, so it keeps going when the tab is hidden and frames stop. */
@@ -1627,7 +1800,7 @@ function logic() {
   }
   if (plan && plan.run) { runPlan(plan); moving = true; }
   if (lyrArm) { lyricStep(); moving = true; } if (now - lastLyrics > 250) { lastLyrics = now; publishLyrics(); }
-  pilot.step(); saveProgress(now); if (now - lastPublish > 500 && pilot.state !== 'off' && document.visibilityState === 'visible') { lastPublish = now; publishPilot(); } if (now - lastDog >= 100) { lastDog = now; dog.step(); followRehearsal(); autoVote(); void direct(); } if (AU.ctx) watchOutput();
+  pilot.step(); saveProgress(now); if (now - lastPublish > 500 && pilot.state !== 'off' && document.visibilityState === 'visible') { lastPublish = now; publishPilot(); } if (now - lastDog >= 100) { lastDog = now; dog.step(); followRehearsal(); autoVote(); void direct(); djTick(); } if (AU.ctx) watchOutput();
 }
 try {
   // Timers in a worker keep running in a hidden tab, where the page's own timers slow down to once a second or less.

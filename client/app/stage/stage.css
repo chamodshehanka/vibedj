@@ -2,3 +2,31 @@
 html,body{margin:0;height:100%;background:var(--bg);overflow:hidden;cursor:none}
 canvas{display:block;width:100vw;height:100vh}
 canvas{position:fixed;inset:0}
+
+/* The check-in wall. Font size is set from the rail's width and the screen's height in engine/stage.ts. */
+#rail{position:fixed;top:0;bottom:0;display:flex;flex-direction:column;gap:.5em;padding:1.1em 1.1em 1em;box-sizing:border-box;overflow:hidden;
+  background:linear-gradient(180deg,var(--panel),var(--bg));color:var(--ink);font-family:"Saira Semi Condensed",system-ui,sans-serif;border-left:.12em solid color-mix(in srgb,var(--ink) 14%,transparent)}
+#rail[hidden]{display:none}
+#rail[data-side=left]{border-left:0;border-right:.12em solid color-mix(in srgb,var(--ink) 14%,transparent)}
+#rail header{display:flex;align-items:center;gap:.6em}
+#rail .logo{max-height:2.4em;max-width:40%;object-fit:contain}
+#rail h1{margin:0;font-size:1.25em;font-weight:700;line-height:1.1;color:var(--ink)}
+#rail .count{margin:0;display:flex;align-items:baseline;gap:.4em}
+#rail .count b{font-size:3.2em;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+#rail .count span{color:var(--dim);font-size:1.1em;font-weight:600}
+#rail .empty{margin:0;color:var(--dim);font-size:1.2em}
+#rail .empty[hidden]{display:none}
+#rail ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:.35em;flex:1;min-height:0;overflow:hidden;
+  mask-image:linear-gradient(180deg,#000 75%,transparent)}
+#rail li{flex:none;font-size:1.5em;font-weight:700;line-height:1.15;padding:.18em .5em;border-left:.22em solid var(--c,var(--a));border-radius:.2em;
+  background:color-mix(in srgb,var(--c,var(--a)) 12%,transparent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#rail li:first-child{font-size:1.9em}
+#rail li.new{animation:arrive 1.1s cubic-bezier(.2,.9,.3,1.2)}
+@keyframes arrive{0%{transform:translateY(-120%) scale(.9);opacity:0;box-shadow:0 0 0 0 var(--c)}
+  45%{opacity:1;box-shadow:0 0 1.4em .2em color-mix(in srgb,var(--c) 70%,transparent)}100%{transform:none;box-shadow:0 0 0 0 transparent}}
+#rail .qr{display:flex;align-items:center;gap:.6em;margin-top:auto;font-size:.8em}
+#rail .qr[hidden]{display:none}
+#rail .qr img{width:5.5em;height:5.5em;image-rendering:pixelated;border-radius:.3em;background:#fff;padding:.2em}
+#rail .qr span{color:var(--dim);font-weight:600}
+#rail .qr p{margin:.1em 0 0;font-weight:700;overflow-wrap:anywhere}
+@media (prefers-reduced-motion:reduce){#rail li.new{animation:none}}

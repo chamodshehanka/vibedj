@@ -42,6 +42,7 @@ const Plain = memo(function Plain() {
         <h2 id="seh">Event</h2>
         <div className="grid">
           <button id="remote" hidden title="A phone remote for the event's host">Host remote</button>
+          <button id="djremote" hidden title="The whole console on your iPad or phone">DJ remote</button>
           <button id="help">Keys and controls</button>
         </div>
       </section>

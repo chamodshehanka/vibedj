@@ -19,9 +19,11 @@ import (
 	"time"
 
 	"github.com/chamodshehanka/vibedj/internal/ai"
+	"github.com/chamodshehanka/vibedj/internal/checkin"
 	"github.com/chamodshehanka/vibedj/internal/config"
 	"github.com/chamodshehanka/vibedj/internal/crowd"
 	"github.com/chamodshehanka/vibedj/internal/crowdweb"
+	"github.com/chamodshehanka/vibedj/internal/djremote"
 	"github.com/chamodshehanka/vibedj/internal/library"
 	"github.com/chamodshehanka/vibedj/internal/lyrics"
 	"github.com/chamodshehanka/vibedj/internal/remote"
@@ -50,6 +52,14 @@ type Server struct {
 	// Remote is the host's phone remote, when it is on. RemoteURLs are its addresses, without the key.
 	Remote     *remote.Key
 	RemoteURLs []string
+	// DJ is the DJ's remote, the whole console on an iPad, when it is on. DJURLs are its addresses, without
+	// the key. DJLive feeds the DJ pages that come over Wi-Fi.
+	DJ     *remote.Key
+	DJURLs []string
+	DJLive *djremote.Broadcaster
+	dj     djState
+	// Checkins is the check-in wall, when it is on.
+	Checkins *checkin.Mirror
 
 	// KeepAwake, when set, keeps the computer awake while autopilot plays.
 	KeepAwake *Awake
@@ -69,7 +79,7 @@ type ack struct {
 }
 
 func New(cfg config.Config, lib *library.Library) *Server {
-	return &Server{Cfg: cfg, Lib: lib, Lyrics: lyrics.New(filepath.Join(config.Dir(), "lyrics"), cfg.Lyrics != "off", ""), screens: map[chan []byte]bool{}, waiting: map[int64]chan ack{}, reports: map[string]json.RawMessage{}}
+	return &Server{Cfg: cfg, Lib: lib, Lyrics: lyrics.New(filepath.Join(config.Dir(), "lyrics"), cfg.Lyrics != "off", ""), screens: map[chan []byte]bool{}, waiting: map[int64]chan ack{}, reports: map[string]json.RawMessage{}, DJLive: &djremote.Broadcaster{}}
 }
 
 // Start listens on 127.0.0.1 only.
@@ -249,6 +259,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.direct(w, r)
 	case p == "/api/remote-link" || p == "/api/remote-link/revoke":
 		s.remoteLink(w, r)
+	case p == "/api/dj-link" || p == "/api/dj-link/revoke":
+		s.djLink(w, r)
+	case p == "/api/live" && r.Method == http.MethodPost:
+		s.djLive(w, r)
+	case p == "/api/checkins":
+		s.checkinsAPI(w)
 	case p == "/api/preflight" || p == "/api/rehearsal":
 		// The console's reports on a set, which vibedj set check and vibedj set rehearse wait for.
 		if r.Method == http.MethodPost {
@@ -359,7 +375,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("content-type", "text/event-stream")
 	w.Header().Set("cache-control", "no-store")
-	ch := make(chan []byte, 16)
+	ch := make(chan []byte, 256) // room for a DJ remote's fader moves
 	s.mu.Lock()
 	s.screens[ch] = true
 	s.mu.Unlock()
